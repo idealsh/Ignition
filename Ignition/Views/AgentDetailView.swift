@@ -53,22 +53,20 @@ struct AgentDetailView: View {
                 .padding(.top, 20)
                 .padding(.bottom, 12)
 
-            Divider()
-
-            content(tab)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            TabView(selection: tabBinding) {
+                ForEach(DetailTab.allCases, id: \.self) { tab in
+                    Tab(tab.rawValue, systemImage: tab.symbol, value: tab) {
+                        content(tab)
+                    }
+                }
+            }
+            .padding([.horizontal, .bottom], 16)
 
             if isDirty && (tab == .settings || tab == .plist) {
                 saveBar
             }
         }
         .navigationTitle(manager.name(for: agent))
-        // In the toolbar, so the switcher is a glass control like the other toolbar items.
-        .toolbar {
-            ToolbarItem {
-                DetailTabPicker(selection: tabBinding, tabs: DetailTab.allCases)
-            }
-        }
         // A save elsewhere or a refresh brings new contents: show them unless you're editing.
         .onChange(of: Self.formatPlist(agent.plistContents)) { _, newXML in
             if !isDirty { reset(to: newXML) }
@@ -361,6 +359,8 @@ struct AgentDetailView: View {
             }
         }
         .formStyle(.grouped)
+        // Inside a TabView: let the tab box draw the background, not the form.
+        .scrollContentBackground(.hidden)
     }
 
     private func addLogFiles() {
@@ -440,22 +440,6 @@ struct AgentDetailView: View {
         try? handle.seek(toOffset: size > 4096 ? size - 4096 : 0)
         let text = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
         return Array(text.split(separator: "\n").map(String.init).suffix(count))
-    }
-}
-
-/// The Overview / Logs / Settings / Plist switcher.
-struct DetailTabPicker: View {
-    @Binding var selection: DetailTab
-    let tabs: [DetailTab]
-
-    var body: some View {
-        Picker("Section", selection: $selection) {
-            ForEach(tabs, id: \.self) { tab in
-                Text(tab.rawValue).tag(tab)
-            }
-        }
-        .pickerStyle(.segmented)
-        .fixedSize()
     }
 }
 

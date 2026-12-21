@@ -78,10 +78,12 @@ struct NewAgentView: View {
             .padding(.top, 20)
             .padding(.bottom, 12)
 
-            Divider()
-
-            Group {
-                if tab == .plist {
+            TabView(selection: $tab) {
+                Tab(DetailTab.settings.rawValue, systemImage: DetailTab.settings.symbol, value: DetailTab.settings) {
+                    AgentSettingsForm(form: Binding(get: { draft }, set: { form = $0 }),
+                                      errors: errors, readOnly: false, labelEditable: true, isDaemon: false)
+                }
+                Tab(DetailTab.plist.rawValue, systemImage: DetailTab.plist.symbol, value: DetailTab.plist) {
                     ScrollView {
                         Text(AgentDetailView.formatPlist(draft.toPlistDictionary()))
                             .font(.system(size: 12, design: .monospaced))
@@ -89,13 +91,9 @@ struct NewAgentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
                     }
-                    .background(Color(nsColor: .textBackgroundColor))
-                } else {
-                    AgentSettingsForm(form: Binding(get: { draft }, set: { form = $0 }),
-                                      errors: errors, readOnly: false, labelEditable: true, isDaemon: false)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding([.horizontal, .bottom], 16)
 
             HStack {
                 if let error {
@@ -123,11 +121,6 @@ struct NewAgentView: View {
             .overlay(alignment: .top) { Divider() }
         }
         .navigationTitle(draft.label.isEmpty ? "New agent" : draft.label)
-        .toolbar {
-            ToolbarItem {
-                DetailTabPicker(selection: $tab, tabs: [.settings, .plist])
-            }
-        }
     }
 
     private func create(_ draft: AgentFormData) async {
@@ -199,6 +192,8 @@ struct AgentSettingsForm<Header: View>: View {
             }
         }
         .formStyle(.grouped)
+        // Inside a TabView: let the tab box draw the background, not the form.
+        .scrollContentBackground(.hidden)
         .disabled(readOnly)
     }
 

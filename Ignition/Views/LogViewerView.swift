@@ -85,7 +85,7 @@ struct LogViewerView: View {
                 }
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        // No background of its own: it sits in the tab box, like the other tabs.
         .task(id: "\(stdoutPath ?? "")|\(stderrPath ?? "")") {
             logService.startTailing(stdoutPath: stdoutPath, stderrPath: stderrPath)
         }
