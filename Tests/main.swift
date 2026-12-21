@@ -61,8 +61,86 @@ func agent(_ label: String, in domain: AgentDomain, exit: Int? = nil) -> LaunchA
     manager.agents = [asAgent, asDaemon]
     manager.toggleSelection(asAgent)
     expect(manager.selectedAgents.map(\.id) == [asAgent.id], "selection is per domain")
-    manager.selectedDomain = .systemDaemons
-    expect(manager.selectedAgents.isEmpty, "switching domain clears the selection")
+    manager.scope = .domain(.systemDaemons)
+    expect(manager.selectedAgents.isEmpty, "switching scope clears the selection")
+
+    // Display state: failed is loaded, not running, with a real error exit.
+    var st = agent("s", in: .userAgents, exit: 23)
+    expect(st.state == .failed && st.statusWord == "Exit 23", "failed state")
+    st.status = .running
+    expect(st.state == .running, "running wins")
+    st.status = .unloaded
+    expect(st.state == .notLoaded && st.statusWord == "Off", "not loaded")
+    expect(agent("s", in: .userAgents, exit: 0).state == .idle, "exit 0 is idle")
+
+    // Scopes and search: overview scopes skip system jobs; search covers everything.
+    let mine = agent("com.acme.backup", in: .userAgents, exit: 1)
+    let daemon = agent("com.acme.helper", in: .globalDaemons)
+    manager.agents = [mine, daemon, asAgent, asDaemon]
+    manager.scope = .all
+    expect(manager.filteredAgents.map(\.id) == [mine.id, daemon.id], "all leaves out system jobs")
+    manager.scope = .state(.failed)
+    expect(manager.filteredAgents.map(\.id) == [mine.id], "failed filter")
+    manager.scope = .domain(.systemAgents)
+    expect(manager.filteredAgents.map(\.id) == [asAgent.id], "a location shows only its own")
+    manager.searchText = "lsd"
+    expect(manager.filteredAgents.count == 2, "search covers every location")
+    manager.rename(mine, to: "Backups")
+    manager.searchText = "backups"
+    expect(manager.filteredAgents.map(\.id) == [mine.id], "search matches nicknames")
+    expect(manager.name(for: mine) == "Backups", "nickname shown")
+    manager.rename(mine, to: "  com.acme.backup ")
+    expect(manager.nicknames[mine.id] == nil && manager.name(for: mine) == "com.acme.backup", "the label clears the nickname")
+    manager.searchText = ""
+
+    // Triggers, short and long.
+    func plist(_ dict: [String: Any], in domain: AgentDomain = .userAgents) -> LaunchAgent {
+        var a = agent("t", in: domain); a.plistContents = dict; return a
+    }
+    expect(plist(["StartInterval": 3600, "RunAtLoad": true]).schedule == "At login · Every 1 h", "long schedule")
+    expect(plist(["RunAtLoad": true], in: .globalDaemons).trigger == "At boot", "daemons start at boot")
+    expect(plist(["StartCalendarInterval": ["Hour": 2, "Minute": 30]]).trigger == "Daily 02:30", "daily")
+    expect(plist(["StartCalendarInterval": ["Weekday": 1, "Hour": 2]]).trigger == "Scheduled", "weekly is not daily")
+    expect(plist(["MachServices": ["x": true]]).trigger == "On demand", "on demand")
+    expect(plist([:]).trigger == "Manual", "manual")
+    expect(plist(["Program": "/Applications/Foo Bar.app/Contents/MacOS/foo"]).context == "Foo Bar", "app name")
+    expect(plist(["ProgramArguments": ["/usr/bin/rsync", "-a", "my dir"]]).commandLine == "/usr/bin/rsync -a \"my dir\"", "command line: \(plist(["ProgramArguments": ["/usr/bin/rsync", "-a", "my dir"]]).commandLine)")
+
+    // Arguments field: quoting round-trips.
+    let args = ["-c", "echo 'hi'", "a b", "plain", "both ' and \" and \\ here", "line1\nline2", ""]
+    expect(AgentFormData.split(args.map(AgentFormData.quote).joined(separator: " ")) == args, "quote/split round trip")
+
+    // The Settings form only writes what changed; unknown keys survive.
+    let original: [String: Any] = [
+        "Label": "com.acme.backup", "ProgramArguments": ["/bin/sh", "-c", "run it"],
+        "EnvironmentVariables": ["TOKEN": "x"], "KeepAlive": ["SuccessfulExit": false],
+        "StartCalendarInterval": [["Weekday": 1, "Hour": 3]], "Nice": 1,
+    ]
+    let form = AgentFormData(plist: original)
+    expect(form.keepAlive && form.customCalendar && form.arguments == "-c \"run it\"", "form reads the plist")
+    let untouched = form.merged(into: original, from: form)
+    expect(NSDictionary(dictionary: untouched).isEqual(to: original), "saving an unchanged form changes nothing")
+    var edited = form
+    edited.everyMinutes = "1.5"
+    edited.standardOutPath = "/tmp/out.log"
+    let merged = edited.merged(into: original, from: form)
+    expect(merged["StartInterval"] as? Int == 90, "minutes become seconds")
+    expect(merged["StandardOutPath"] as? String == "/tmp/out.log", "new key written")
+    expect(merged["EnvironmentVariables"] != nil && merged["KeepAlive"] is [String: Any] && merged["StartCalendarInterval"] is [Any],
+           "keys the form doesn't change survive")
+    edited.keepAlive = false
+    expect(edited.merged(into: original, from: form)["KeepAlive"] == nil, "unticking removes the key")
+
+    var fresh = AgentTemplate.runScript.defaultFormData()
+    fresh.label = "com.you.backup"
+    expect(fresh.standardOutPath.hasSuffix("/Library/Logs/com.you.backup.log"), "log paths follow the label")
+    expect(fresh.validate().isEmpty, "template validates")
+    expect(fresh.validate(existingLabels: ["com.you.backup"])["label"] != nil, "duplicate label")
+    fresh.dailyAt = "9:00"
+    expect(fresh.validate()["at"] != nil, "HH:MM required")
+    let newPlist = fresh.toPlistDictionary()
+    expect(newPlist["Label"] as? String == "com.you.backup" && newPlist["StartInterval"] as? Int == 300
+           && (newPlist["ProgramArguments"] as? [String])?.count == 3, "new plist")
 
     // Editing plist text keeps integer 0 and 1 as integers on save.
     let dict = try PlistWriteService.parse("""

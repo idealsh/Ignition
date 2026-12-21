@@ -2,69 +2,122 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var manager: LaunchAgentManager
-    @State private var selectedAgent: LaunchAgent?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var showingCreateSheet = false
+    @State private var showingTemplates = false
+    /// A new agent being filled in, shown in the detail column until it's created.
+    @State private var newAgent: AgentFormData?
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(selectedAgent: $selectedAgent)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
         } content: {
-            AgentListView(selectedAgent: $selectedAgent)
-                .navigationSplitViewColumnWidth(min: 350, ideal: 450, max: 600)
+            // The list column has its own toolbar: search and New agent.
+            AgentListView(onNewAgent: { showingTemplates = true })
+                .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 600)
+                .toolbar {
+                    // .searchable can only sit at the window's trailing edge, its centre or the
+                    // sidebar (tried with DefaultToolbarItem(kind: .search) too), so the list
+                    // column gets its own field to keep search beside the list.
+                    ToolbarItem {
+                        ToolbarSearchField(text: $manager.searchText, prompt: "Search all agents")
+                            .frame(minWidth: 120, idealWidth: 200, maxWidth: 240)
+                    }
+                    // Its own glass shape, apart from +.
+                    if #available(macOS 26, *) {
+                        ToolbarSpacer(.fixed)
+                    }
+                    ToolbarItem {
+                        Button {
+                            showingTemplates = true
+                        } label: {
+                            Label("New agent", systemImage: "plus")
+                        }
+                        .help("New agent")
+                    }
+                }
+
         } detail: {
-            Group {
-                if let agent = selectedAgent {
-                    AgentDetailView(agent: agent)
-                        .id(agent.id)
-                        .transition(.opacity.combined(with: .move(edge: .trailing)))
-                } else {
-                    EmptyDetailView()
+            detail
+                // Without toolbar items of its own (empty or bulk view), the list
+                // column's search and + drift over this pane.
+                .toolbar {
+                    if #available(macOS 26, *) {
+                        ToolbarSpacer(.flexible)
+                    }
                 }
-            }
-            .animation(.smooth(duration: 0.25), value: selectedAgent?.id)
         }
-        .searchable(text: $manager.searchText, prompt: "Filter agents...")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingCreateSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .help("Create new agent")
+        .sheet(isPresented: $showingTemplates) {
+            TemplatePickerView { template in
+                showingTemplates = false
+                manager.selectedIDs.removeAll()
+                newAgent = template.defaultFormData()
             }
         }
-        .sheet(isPresented: $showingCreateSheet) {
-            CreateAgentView()
-                .environmentObject(manager)
-        }
-        .alert("Action Failed", isPresented: Binding(
-            get: { manager.errorMessage != nil },
-            set: { if !$0 { manager.errorMessage = nil } }
-        )) {
-            Button("OK") {}
-        } message: {
-            Text(manager.errorMessage ?? "")
+        // Picking an agent leaves the unsaved new one.
+        .onChange(of: manager.selectedIDs) {
+            if !manager.selectedIDs.isEmpty { newAgent = nil }
         }
         .task {
             await manager.loadAllAgents()
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        let selected = manager.selectedAgents
+        if newAgent != nil {
+            NewAgentView(form: $newAgent)
+        } else if selected.count > 1 {
+            BulkActionsView(agents: selected)
+        } else if let agent = selected.first {
+            AgentDetailView(agent: agent)
+                .id(agent.id)
+        } else {
+            Text("No agent selected")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
 
 struct SidebarView: View {
     @EnvironmentObject var manager: LaunchAgentManager
-    @Binding var selectedAgent: LaunchAgent?
-    @State private var isRefreshing = false
+    @AppStorage("showSystemJobs") private var showSystem = false
+
+    /// The highlighted row; none while searching or while a status tile is picked.
+    private var selection: Binding<SidebarScope?> {
+        Binding(
+            get: { manager.searchText.isEmpty ? manager.scope : nil },
+            set: { if let scope = $0 { pick(scope) } }
+        )
+    }
 
     var body: some View {
-        List(selection: $manager.selectedDomain) {
-            Section("Domains") {
-                ForEach(AgentDomain.allCases) { domain in
-                    SidebarRow(domain: domain, count: manager.domainCounts[domain] ?? 0)
-                        .tag(domain)
+        List(selection: selection) {
+            Section("Overview") {
+                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow { tile(.running); tile(.failed) }
+                    GridRow { tile(.idle); tile(.notLoaded) }
+                }
+                .padding(.bottom, 4)
+                // No row insets: the tiles span the same width as a selected row.
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+
+                row(.all, icon: "list.bullet")
+                row(.pinned, icon: "menubar.rectangle")
+            }
+
+            Section("Locations") {
+                ForEach([AgentDomain.userAgents, .globalAgents, .globalDaemons]) { domain in
+                    row(.domain(domain), icon: domain.icon)
+                }
+            }
+
+            Section("System", isExpanded: $showSystem) {
+                ForEach([AgentDomain.systemAgents, .systemDaemons]) { domain in
+                    row(.domain(domain), icon: domain.icon)
                 }
             }
         }
@@ -73,83 +126,93 @@ struct SidebarView: View {
         .toolbar {
             ToolbarItem {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        isRefreshing = true
-                    }
-                    Task {
-                        await manager.loadAllAgents()
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            isRefreshing = false
-                        }
-                    }
+                    Task { await manager.loadAllAgents() }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                        .animation(
-                            isRefreshing
-                                ? .linear(duration: 0.8).repeatForever(autoreverses: false)
-                                : .default,
-                            value: isRefreshing
-                        )
+                    Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .help("Refresh all agents")
+                .disabled(manager.isLoading)
+                .help("Read every agent again")
             }
         }
-        .animation(.smooth, value: manager.selectedDomain)
     }
-}
 
-struct SidebarRow: View {
-    let domain: AgentDomain
-    let count: Int
-    @State private var isHovered = false
+    private func pick(_ scope: SidebarScope) {
+        manager.searchText = ""
+        manager.scope = scope
+    }
 
-    var body: some View {
-        Label {
-            HStack {
-                Text(domain.rawValue)
-                Spacer()
+    /// System sidebar styling: the icon takes the tint, and turns white when selected.
+    private func row(_ scope: SidebarScope, icon: String) -> some View {
+        Label(scope.title, systemImage: icon)
+            .badge(manager.agents(in: scope).count)
+            .tag(scope)
+    }
+
+    private func tile(_ state: AgentState) -> some View {
+        let count = manager.agents(in: .state(state)).count
+        let isOn = manager.searchText.isEmpty && manager.scope == .state(state)
+        return Button {
+            pick(.state(state))
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("\(count)")
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(state.color))
+                Text(state.title)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(.quaternary, in: Capsule())
+                    .foregroundStyle(isOn ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
             }
-        } icon: {
-            Image(systemName: domain.icon)
-                .foregroundColor(domain.isEditable ? .accentColor : .secondary)
-                .scaleEffect(isHovered ? 1.15 : 1.0)
-                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: isHovered)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            // The same look as a selected sidebar row: accent fill, white text.
+            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .topTrailing) {
+                // A badge on the Failed card, so failures stand out without a different look.
+                if state == .failed && count > 0 {
+                    Circle()
+                        .fill(.red)
+                        .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                        .frame(width: 10, height: 10)
+                        .offset(x: 3, y: -3)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .onHover { isHovered = $0 }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(state.title), \(count)")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
-struct EmptyDetailView: View {
-    @State private var flameScale: CGFloat = 0.9
-    @State private var flameOpacity: Double = 0.3
+/// The system search field, for a toolbar spot `.searchable` can't reach.
+struct ToolbarSearchField: NSViewRepresentable {
+    @Binding var text: String
+    let prompt: String
 
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "flame")
-                .font(.system(size: 64))
-                .foregroundStyle(.tertiary)
-                .scaleEffect(flameScale)
-                .opacity(flameOpacity)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                        flameScale = 1.05
-                        flameOpacity = 0.5
-                    }
-                }
-            Text("Select an agent")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            Text("Choose a launch agent from the list to view its details")
-                .font(.body)
-                .foregroundStyle(.tertiary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = prompt
+        field.sendsSearchStringImmediately = true
+        // The action fires on each keystroke and on the clear button; the delegate misses the latter.
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.changed(_:))
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    @MainActor final class Coordinator: NSObject {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+
+        @objc func changed(_ field: NSSearchField) { text.wrappedValue = field.stringValue }
     }
 }

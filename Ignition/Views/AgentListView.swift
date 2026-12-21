@@ -3,240 +3,196 @@ import AppKit
 
 struct AgentListView: View {
     @EnvironmentObject var manager: LaunchAgentManager
-    @Binding var selectedAgent: LaunchAgent?
-    @State private var bulkMode = false
+    let onNewAgent: () -> Void
 
-    var body: some View {
-        VStack(spacing: 0) {
-            // Bulk operations bar
-            if bulkMode {
-                BulkOperationsBar()
-            }
-
-            Group {
-                if manager.isLoading {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                            .controlSize(.large)
-                        Text("Loading agents...")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
-                } else if manager.filteredAgents.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 40))
-                            .foregroundStyle(.tertiary)
-                        Text("No agents found")
-                            .font(.headline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
-                } else {
-                    List(manager.filteredAgents, selection: $selectedAgent) { agent in
-                        HStack(spacing: 0) {
-                            if bulkMode {
-                                Button {
-                                    manager.toggleSelection(agent)
-                                } label: {
-                                    Image(systemName: manager.isSelected(agent) ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(manager.isSelected(agent) ? Color.accentColor : .secondary)
-                                        .font(.system(size: 16))
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.trailing, 8)
-                            }
-                            AgentRowView(agent: agent)
-                        }
-                        .tag(agent)
-                        .contextMenu {
-                            AgentContextMenu(agent: agent)
-                        }
-                    }
-                    .listStyle(.inset(alternatesRowBackgrounds: true))
-                    .animation(.smooth, value: manager.filteredAgents.map(\.id))
-                }
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: manager.isLoading)
-        .navigationTitle(manager.selectedDomain?.rawValue ?? "Agents")
-        .toolbar {
-            ToolbarItemGroup {
-                Button {
-                    withAnimation { bulkMode.toggle() }
-                    if !bulkMode { manager.deselectAll() }
-                } label: {
-                    Image(systemName: bulkMode ? "checkmark.circle.fill" : "checkmark.circle")
-                }
-                .help(bulkMode ? "Exit bulk mode" : "Bulk operations")
-
-                StatusSummary()
-            }
-        }
-    }
-}
-
-struct BulkOperationsBar: View {
-    @EnvironmentObject var manager: LaunchAgentManager
-    @State private var isBusy = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text("\(manager.selectedIDs.count) selected")
-                .font(.system(.caption, weight: .semibold))
-                .foregroundStyle(.secondary)
-
-            Button("All") { manager.selectAll() }
-                .font(.caption)
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-
-            Button("None") { manager.deselectAll() }
-                .font(.caption)
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-
-            Spacer()
-
-            if isBusy {
-                ProgressView()
-                    .controlSize(.small)
-            } else {
-                Group {
-                    Button("Load") {
-                        isBusy = true
-                        Task { await manager.bulkLoad(); isBusy = false }
-                    }
-                    Button("Unload") {
-                        isBusy = true
-                        Task { await manager.bulkUnload(); isBusy = false }
-                    }
-                    Button("Start") {
-                        isBusy = true
-                        Task { await manager.bulkStart(); isBusy = false }
-                    }
-                    Button("Stop") {
-                        isBusy = true
-                        Task { await manager.bulkStop(); isBusy = false }
-                    }
-                    .foregroundStyle(.red)
-                }
-                .font(.system(.caption, weight: .medium))
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(manager.selectedIDs.isEmpty)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
-
-        Divider()
-    }
-}
-
-struct StatusSummary: View {
-    @EnvironmentObject var manager: LaunchAgentManager
+    private var isSearching: Bool { !manager.searchText.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         let agents = manager.filteredAgents
-        let running = agents.filter { $0.status == .running }.count
-        let loaded = agents.filter { $0.status == .loaded }.count
-
-        HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(.green)
-                    .frame(width: 8, height: 8)
-                Text("\(running)")
-                    .font(.caption)
-                    .monospacedDigit()
+        Group {
+            if manager.isLoading && manager.agents.isEmpty {
+                ProgressView("Reading agents…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if agents.isEmpty {
+                emptyState
+            } else {
+                List(agents, selection: $manager.selectedIDs) { agent in
+                    AgentRowView(agent: agent)
+                        .tag(agent.id)
+                        .contextMenu { AgentContextMenu(agent: agent) }
+                }
+                .listStyle(.inset)
             }
-            .help("\(running) running")
-
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(.blue)
-                    .frame(width: 8, height: 8)
-                Text("\(loaded)")
-                    .font(.caption)
-                    .monospacedDigit()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !isSearching, case .domain(let domain) = manager.scope, let banner = domain.listBanner {
+                Text(banner)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+                    .overlay(alignment: .bottom) { Divider() }
             }
-            .help("\(loaded) loaded")
+        }
+        .navigationTitle(isSearching ? "Search results" : manager.scope.title)
+        .navigationSubtitle(subtitle(count: agents.count))
+    }
 
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(.gray.opacity(0.5))
-                    .frame(width: 8, height: 8)
-                Text("\(agents.count - running - loaded)")
-                    .font(.caption)
-                    .monospacedDigit()
+    private func subtitle(count: Int) -> String {
+        if isSearching { return "\(count) in every location, system included" }
+        let agents = count == 1 ? "1 agent" : "\(count) agents"
+        switch manager.scope {
+        case .domain(let domain): return agents + " · " + LaunchAgent.tilde(domain.path)
+        case .all: return agents + " · system jobs hidden"
+        default: return agents
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if isSearching {
+            ContentUnavailableView {
+                Label("No agents match “\(manager.searchText)”", systemImage: "magnifyingglass")
+            } description: {
+                Text("Searched every location, macOS jobs included. Try part of the label or the program path.")
+            } actions: {
+                Button("Clear search") { manager.searchText = "" }
             }
-            .help("\(agents.count - running - loaded) unloaded")
+        } else {
+            switch manager.scope {
+            case .state(.failed):
+                ContentUnavailableView("Nothing has failed", systemImage: AgentState.failed.symbol,
+                                       description: Text("Agents whose last run exited with an error show up here."))
+            case .state(.running):
+                ContentUnavailableView("Nothing is running", systemImage: AgentState.running.symbol,
+                                       description: Text("Agents with a live process show up here."))
+            case .state(.notLoaded):
+                ContentUnavailableView("Everything is loaded", systemImage: AgentState.notLoaded.symbol,
+                                       description: Text("Agents launchd doesn’t know about show up here."))
+            case .pinned:
+                ContentUnavailableView("Nothing in the menu bar", systemImage: "menubar.rectangle",
+                                       description: Text("Choose “Show in menu bar” from an agent’s ⋯ menu to control it from the menu bar."))
+            case .domain(.userAgents):
+                ContentUnavailableView {
+                    Label("No agents yet", systemImage: AgentDomain.userAgents.icon)
+                } description: {
+                    Text("Agents you make are saved in ~/Library/LaunchAgents.")
+                } actions: {
+                    Button("New agent", action: onNewAgent)
+                }
+            default:
+                ContentUnavailableView("No agents here", systemImage: "tray",
+                                       description: Text("Nothing is installed in this location."))
+            }
         }
     }
 }
 
+/// The same actions as the detail view's controls and ⋯ menu.
 struct AgentContextMenu: View {
     @EnvironmentObject var manager: LaunchAgentManager
     let agent: LaunchAgent
 
     var body: some View {
-        if agent.status == .running {
-            Button("Stop") {
-                Task { await manager.stopAgent(agent) }
+        let agent = manager.current(agent)
+        ForEach([AgentAction.load, .unload, .start, .stop, .reload], id: \.self) { action in
+            if action.applies(to: agent) {
+                Button(action.title) {
+                    Task { await manager.perform(action, on: [agent]) }
+                }
             }
         }
-
-        if agent.status == .unloaded {
-            Button("Load") {
-                Task { await manager.loadAgent(agent) }
-            }
-        } else {
-            Button("Unload") {
-                Task { await manager.unloadAgent(agent) }
-            }
-        }
-
-        if agent.status == .loaded {
-            Button("Start") {
-                Task { await manager.startAgent(agent) }
-            }
-        }
-
         Divider()
+        AgentFileMenuItems(agent: agent)
+    }
+}
 
-        Button(manager.isPinned(agent) ? "Unpin from Menu Bar" : "Pin to Menu Bar") {
+/// Menu bar, Finder, editor and copy items, shared by the context menu and ⋯ menu.
+struct AgentFileMenuItems: View {
+    @EnvironmentObject var manager: LaunchAgentManager
+    let agent: LaunchAgent
+
+    var body: some View {
+        Button(manager.isPinned(agent) ? "Remove from menu bar" : "Show in menu bar") {
             manager.togglePin(agent)
         }
-
         Divider()
-
-        Button("Reveal in Finder") {
-            manager.revealInFinder(agent)
-        }
-
-        Button("Open Plist") {
-            manager.openInEditor(agent)
-        }
-
+        Button("Reveal in Finder") { manager.revealInFinder(agent) }
+        Button("Open in text editor") { manager.openInEditor(agent) }
         Divider()
+        Button("Copy label") { copyToPasteboard(agent.label) }
+        Button("Copy plist path") { copyToPasteboard(agent.plistPath) }
+    }
+}
 
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(agent.label, forType: .string)
-        } label: {
-            Text("Copy Label")
-        }
+func copyToPasteboard(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+}
 
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(agent.plistPath, forType: .string)
-        } label: {
-            Text("Copy Path")
+/// The detail column when several agents are selected (⌘- or ⇧-click).
+struct BulkActionsView: View {
+    @EnvironmentObject var manager: LaunchAgentManager
+    let agents: [LaunchAgent]
+
+    var body: some View {
+        let agents = agents.map(manager.current)
+        let needAuth = agents.filter { $0.domain.isDaemon }.count
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("\(agents.count) agents selected")
+                    .font(.title2.weight(.semibold))
+
+                HStack(spacing: 8) {
+                    ForEach([AgentAction.load, .unload, .start, .stop], id: \.self) { action in
+                        let targets = agents.filter(action.applies)
+                        Button("\(action.title) \(targets.count)") {
+                            Task { await manager.perform(action, on: targets) }
+                        }
+                        .disabled(targets.isEmpty)
+                    }
+                }
+                .controlSize(.large)
+
+                if needAuth > 0 {
+                    Label("Authentication is required for \(needAuth) of them.", systemImage: "lock.fill")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(spacing: 0) {
+                    ForEach(agents) { agent in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(manager.name(for: agent))
+                                .lineLimit(1)
+                                .truncationMode(.head)
+                            Spacer()
+                            statusText(agent)
+                        }
+                        .padding(.vertical, 6)
+                        if let error = manager.errors[agent.id] {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .padding(.bottom, 6)
+                        }
+                        Divider()
+                    }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func statusText(_ agent: LaunchAgent) -> some View {
+        Text(manager.busy[agent.id] ?? agent.statusWord)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(manager.busy[agent.id] == nil ? agent.state.color : .secondary)
     }
 }

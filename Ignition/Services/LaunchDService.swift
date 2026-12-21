@@ -2,14 +2,67 @@ import Foundation
 import Combine
 import AppKit
 
+/// What the sidebar shows in the list column.
+enum SidebarScope: Hashable {
+    case all, pinned
+    case state(AgentState)
+    case domain(AgentDomain)
+
+    var title: String {
+        switch self {
+        case .all: return "All agents"
+        case .pinned: return "In menu bar"
+        case .state(let state): return state.title
+        case .domain(let domain): return domain.title
+        }
+    }
+}
+
+/// The launchctl actions, with the rule for which agents each applies to.
+enum AgentAction: CaseIterable {
+    case load, unload, start, stop, reload
+
+    func applies(to agent: LaunchAgent) -> Bool {
+        switch self {
+        case .load: return agent.status == .unloaded
+        case .unload, .reload: return agent.status != .unloaded
+        case .start: return agent.status == .loaded
+        case .stop: return agent.status == .running
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .load: return "Load"
+        case .unload: return "Unload"
+        case .start: return "Run now"
+        case .stop: return "Stop"
+        case .reload: return "Reload"
+        }
+    }
+
+    var progress: String {
+        switch self {
+        case .load: return "Loading…"
+        case .unload: return "Unloading…"
+        case .start: return "Starting…"
+        case .stop: return "Stopping…"
+        case .reload: return "Reloading…"
+        }
+    }
+}
+
 @MainActor
 class LaunchAgentManager: ObservableObject {
     @Published var agents: [LaunchAgent] = []
     @Published var isLoading = false
-    @Published var errorMessage: String?
-    @Published var selectedDomain: AgentDomain? = .userAgents {
-        // Bulk actions must only touch agents the user can see.
-        didSet { selectedIDs.removeAll() }
+    /// The last failed action of each agent, by id, shown on that agent.
+    @Published var errors: [String: String] = [:]
+    /// What each agent is doing right now ("Loading…"), by id.
+    @Published var busy: [String: String] = [:]
+    @Published var scope: SidebarScope = .all {
+        // Actions on a selection must only touch agents the user can see.
+        didSet { if scope != oldValue { selectedIDs.removeAll() } }
     }
     @Published var searchText = ""
     @Published var pinnedLabels: Set<String> {
@@ -17,16 +70,31 @@ class LaunchAgentManager: ObservableObject {
             UserDefaults.standard.set(Array(pinnedLabels), forKey: "pinnedAgentLabels")
         }
     }
+    /// Names given in Ignition, by agent id. Never written to the plist.
+    @Published var nicknames: [String: String] {
+        didSet { UserDefaults.standard.set(nicknames, forKey: "agentNicknames") }
+    }
 
     private var refreshTimer: Timer?
 
-    // Bulk selection, by id: the same label can exist in several domains.
+    // Selection, by id: the same label can exist in several domains.
     @Published var selectedIDs: Set<String> = []
 
     init() {
         let saved = UserDefaults.standard.stringArray(forKey: "pinnedAgentLabels") ?? []
         self.pinnedLabels = Set(saved)
+        self.nicknames = UserDefaults.standard.dictionary(forKey: "agentNicknames") as? [String: String] ?? [:]
         startPeriodicRefresh()
+    }
+
+    func name(for agent: LaunchAgent) -> String {
+        nicknames[agent.id] ?? agent.label
+    }
+
+    /// An empty name, or the label itself, removes the nickname.
+    func rename(_ agent: LaunchAgent, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        nicknames[agent.id] = name.isEmpty || name == agent.label ? nil : name
     }
 
     var pinnedAgents: [LaunchAgent] {
@@ -57,29 +125,36 @@ class LaunchAgentManager: ObservableObject {
         }
     }
 
+    /// The list column: a search covers every location, system included;
+    /// otherwise the sidebar scope picks the agents.
     var filteredAgents: [LaunchAgent] {
-        guard let selectedDomain else { return [] }
-        let domainFiltered = agents.filter { $0.domain == selectedDomain }
-        if searchText.isEmpty {
-            return domainFiltered.sorted { $0.label < $1.label }
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        let list: [LaunchAgent]
+        if !query.isEmpty {
+            list = agents.filter {
+                $0.label.localizedCaseInsensitiveContains(query) ||
+                (nicknames[$0.id]?.localizedCaseInsensitiveContains(query) ?? false) ||
+                ($0.program?.localizedCaseInsensitiveContains(query) ?? false)
+            }
+        } else {
+            list = agents(in: scope)
         }
-        return domainFiltered.filter {
-            $0.label.localizedCaseInsensitiveContains(searchText) ||
-            ($0.program?.localizedCaseInsensitiveContains(searchText) ?? false)
-        }.sorted { $0.label < $1.label }
+        return list.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
-    var domainCounts: [AgentDomain: Int] {
-        var counts: [AgentDomain: Int] = [:]
-        for domain in AgentDomain.allCases {
-            counts[domain] = agents.filter { $0.domain == domain }.count
+    func agents(in scope: SidebarScope) -> [LaunchAgent] {
+        // The overview and "All agents" leave out the jobs macOS installs.
+        let mine = { self.agents.filter { !$0.domain.isSystem } }
+        switch scope {
+        case .all: return mine()
+        case .pinned: return mine().filter { pinnedLabels.contains($0.label) }
+        case .state(let state): return mine().filter { $0.state == state }
+        case .domain(let domain): return agents.filter { $0.domain == domain }
         }
-        return counts
     }
 
     func loadAllAgents() async {
         isLoading = true
-        errorMessage = nil
 
         var allAgents: [LaunchAgent] = []
         let runningServices = await fetchRunningServices()
@@ -100,11 +175,7 @@ class LaunchAgentManager: ObservableObject {
         }
     }
 
-    // MARK: - Bulk Operations
-
-    func isSelected(_ agent: LaunchAgent) -> Bool {
-        selectedIDs.contains(agent.id)
-    }
+    // MARK: - Actions
 
     func toggleSelection(_ agent: LaunchAgent) {
         if selectedIDs.contains(agent.id) {
@@ -114,47 +185,27 @@ class LaunchAgentManager: ObservableObject {
         }
     }
 
-    func selectAll() {
-        selectedIDs = Set(filteredAgents.map(\.id))
-    }
-
-    func deselectAll() {
-        selectedIDs.removeAll()
-    }
-
     var selectedAgents: [LaunchAgent] {
         agents.filter { selectedIDs.contains($0.id) }
     }
 
-    func bulkLoad() async {
-        for agent in selectedAgents where agent.status == .unloaded {
-            _ = await loadAgent(agent)
-        }
-        deselectAll()
-    }
-
-    func bulkUnload() async {
-        for agent in selectedAgents where agent.status != .unloaded {
-            if agent.status == .running {
-                _ = await stopAgent(agent)
+    /// Run an action on each agent it applies to, one after another, showing
+    /// it as busy meanwhile. A failure is kept on that agent in `errors`.
+    func perform(_ action: AgentAction, on targets: [LaunchAgent]) async {
+        for agent in targets.map(current) where action.applies(to: agent) && busy[agent.id] == nil {
+            busy[agent.id] = action.progress
+            errors[agent.id] = nil
+            switch action {
+            case .load: await loadAgent(agent)
+            case .unload:
+                if agent.status == .running { await stopAgent(agent) }
+                await unloadAgent(agent)
+            case .start: await startAgent(agent)
+            case .stop: await stopAgent(agent)
+            case .reload: await reloadAgent(agent)
             }
-            _ = await unloadAgent(agent)
+            busy[agent.id] = nil
         }
-        deselectAll()
-    }
-
-    func bulkStart() async {
-        for agent in selectedAgents where agent.status == .loaded {
-            _ = await startAgent(agent)
-        }
-        deselectAll()
-    }
-
-    func bulkStop() async {
-        for agent in selectedAgents where agent.status == .running {
-            _ = await stopAgent(agent)
-        }
-        deselectAll()
     }
 
     @discardableResult
@@ -197,13 +248,13 @@ class LaunchAgentManager: ObservableObject {
     }
 
     /// Run launchctl for an agent: as root for daemons, as the user otherwise.
-    /// A failure is surfaced through `errorMessage`.
+    /// A failure is kept on the agent in `errors`.
     private func control(_ agent: LaunchAgent, _ action: String, _ arguments: [String]) async -> LaunchctlResult {
         let result = agent.domain.isDaemon
             ? await runLaunchctlAsRoot(arguments)
             : await runLaunchctl(arguments)
         if !result.success, !result.error.isEmpty {
-            errorMessage = "\(action) \(agent.label) failed: \(result.error)"
+            errors[agent.id] = "\(action) failed: \(result.error.trimmingCharacters(in: .whitespacesAndNewlines))"
         }
         return result
     }
@@ -259,14 +310,25 @@ class LaunchAgentManager: ObservableObject {
         }
     }
 
-    func createAgent(from formData: AgentFormData, andLoad: Bool) async throws {
+    /// Create the agent in ~/Library/LaunchAgents and return it.
+    func createAgent(from formData: AgentFormData, andLoad: Bool) async throws -> LaunchAgent? {
         let dict = formData.toPlistDictionary()
         try await PlistWriteService.create(dict)
         await loadAllAgents()
-        if andLoad {
-            if let agent = agents.first(where: { $0.label == formData.label }) {
-                _ = await loadAgent(agent)
-            }
+        let agent = agents.first { $0.domain == .userAgents && $0.label == formData.label }
+        if andLoad, let agent {
+            await perform(.load, on: [agent])
+        }
+        return agent
+    }
+
+    /// Write an edited plist; if launchd has the job loaded, reload it so the
+    /// change takes effect. Throws if the write fails or is cancelled.
+    func save(_ dict: sending [String: Any], for agent: LaunchAgent) async throws {
+        try await PlistWriteService.write(dict, to: agent.plistPath, requiresAdmin: agent.domain.needsAuthToEdit)
+        await reloadPlistContents(for: agent)
+        if current(agent).status != .unloaded {
+            await perform(.reload, on: [agent])
         }
     }
 
