@@ -1,348 +1,226 @@
 import SwiftUI
 import AppKit
 
-struct CreateAgentView: View {
-    @EnvironmentObject var manager: LaunchAgentManager
+/// The first step of a new agent: pick a starting point.
+struct TemplatePickerView: View {
     @Environment(\.dismiss) private var dismiss
-
-    @State private var step = 0
-    @State private var selectedTemplate: AgentTemplate = .runScript
-    @State private var formData = AgentTemplate.runScript.defaultFormData()
-    @State private var loadAfterCreate = true
-    @State private var errorMessage: String?
-    @State private var isCreating = false
+    let onPick: (AgentTemplate) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Step indicator
-            HStack(spacing: 0) {
-                ForEach(0..<3) { i in
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(i <= step ? Color.accentColor : Color.gray.opacity(0.3))
-                            .frame(width: 8, height: 8)
-                        Text(["Template", "Configure", "Review"][i])
-                            .font(.system(.caption, weight: i == step ? .semibold : .regular))
-                            .foregroundStyle(i == step ? .primary : .secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("New agent")
+                .font(.title2.weight(.semibold))
+            Text("Pick a starting point. You can change everything on the next screen. It's saved to ~/Library/LaunchAgents.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
+                ForEach(AgentTemplate.allCases) { template in
+                    Button {
+                        onPick(template)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Image(systemName: template.icon)
+                                .font(.title2)
+                                .foregroundStyle(Color.accentColor)
+                            Text(template.rawValue)
+                                .fontWeight(.semibold)
+                            Text(template.description)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+                        .padding(12)
+                        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(RoundedRectangle(cornerRadius: 10))
                     }
-                    if i < 2 {
-                        Rectangle()
-                            .fill(i < step ? Color.accentColor : Color.gray.opacity(0.3))
-                            .frame(height: 1)
-                            .frame(maxWidth: 40)
-                            .padding(.horizontal, 8)
-                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(.top, 20)
-            .padding(.bottom, 16)
 
-            Divider()
-
-            // Content
-            Group {
-                switch step {
-                case 0: templateStep
-                case 1: configureStep
-                case 2: reviewStep
-                default: EmptyView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider()
-
-            // Navigation
             HStack {
+                Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+    }
+}
 
-                Spacer()
+/// A new agent, filled in where an agent's details normally show.
+struct NewAgentView: View {
+    @EnvironmentObject var manager: LaunchAgentManager
+    @Binding var form: AgentFormData?
+    @State private var tab: DetailTab = .settings
+    @AppStorage("loadAfterCreating") private var loadAfter = true
+    @State private var isCreating = false
+    @State private var error: String?
 
-                if step > 0 {
-                    Button("Back") {
-                        withAnimation { step -= 1 }
+    var body: some View {
+        let draft = form ?? AgentFormData()
+        let errors = draft.validate(existingLabels: Set(manager.agents.filter { $0.domain == .userAgents }.map(\.label)))
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(draft.label.isEmpty ? "New agent" : draft.label)
+                    .font(.title2.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Text("Not created yet")
+                    .foregroundStyle(.secondary)
+                Label("\(AgentDomain.userAgents.kind) · ~/Library/LaunchAgents", systemImage: AgentDomain.userAgents.icon)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 12)
+
+            TabView(selection: $tab) {
+                Tab(DetailTab.settings.rawValue, systemImage: DetailTab.settings.symbol, value: DetailTab.settings) {
+                    AgentSettingsForm(form: Binding(get: { draft }, set: { form = $0 }),
+                                      errors: errors, readOnly: false, labelEditable: true, isDaemon: false)
+                }
+                Tab(DetailTab.plist.rawValue, systemImage: DetailTab.plist.symbol, value: DetailTab.plist) {
+                    ScrollView {
+                        Text(AgentDetailView.formatPlist(draft.toPlistDictionary()))
+                            .font(.system(size: 12, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
                     }
                 }
+            }
+            .padding([.horizontal, .bottom], 16)
 
-                if step < 2 {
-                    Button("Next") {
-                        withAnimation { step += 1 }
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(step == 1 && !formData.validate().isEmpty)
+            HStack {
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
                 } else {
-                    Button("Create Agent") {
-                        createAgent()
-                    }
+                    Text("Saves to ~/Library/LaunchAgents/\(draft.label.isEmpty ? "…" : draft.label).plist")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+                Toggle("Load after creating", isOn: $loadAfter)
+                Button("Cancel") { form = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Create agent") { Task { await create(draft) } }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isCreating)
-                }
+                    .disabled(isCreating || !errors.isEmpty)
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
         }
-        .frame(width: 580, height: 520)
+        .navigationTitle(draft.label.isEmpty ? "New agent" : draft.label)
     }
 
-    // MARK: - Step 1: Template
-
-    private var templateStep: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                ForEach(AgentTemplate.allCases) { template in
-                    TemplateCard(
-                        template: template,
-                        isSelected: selectedTemplate == template
-                    ) {
-                        selectedTemplate = template
-                        formData = template.defaultFormData()
-                    }
-                }
-            }
-            .padding(20)
+    private func create(_ draft: AgentFormData) async {
+        isCreating = true
+        defer { isCreating = false }
+        do {
+            let agent = try await manager.createAgent(from: draft, andLoad: loadAfter)
+            form = nil
+            manager.searchText = ""
+            manager.scope = .domain(.userAgents)
+            if let agent { manager.selectedIDs = [agent.id] }
+        } catch {
+            self.error = error.localizedDescription
         }
     }
+}
 
-    // MARK: - Step 2: Configure
+/// The Settings form, for editing an agent and for creating one: a grouped
+/// Form, so it gets the system's grouped surfaces and row layout.
+struct AgentSettingsForm<Header: View>: View {
+    @Binding var form: AgentFormData
+    let errors: [String: String]
+    let readOnly: Bool
+    let labelEditable: Bool
+    let isDaemon: Bool
+    @ViewBuilder var header: () -> Header
 
-    private var configureStep: some View {
+    var body: some View {
         Form {
-            Section("Identity") {
-                TextField("Label (reverse-DNS)", text: $formData.label)
-                    .textFieldStyle(.roundedBorder)
-            }
+            header()
 
-            Section("Program") {
-                HStack {
-                    TextField("Program path", text: $formData.program)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Browse...") { browseForProgram() }
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
+            Section {
+                TextField("Label", text: $form.label, prompt: Text("com.you.backup"))
+                    .disabled(!labelEditable)
+                problem(errors["label"])
+                LabeledContent("Program") {
                     HStack {
-                        Text("Arguments")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button {
-                            formData.arguments.append("")
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    ForEach(formData.arguments.indices, id: \.self) { i in
-                        HStack {
-                            TextField("Argument \(i + 1)", text: $formData.arguments[i])
-                                .textFieldStyle(.roundedBorder)
-                                .controlSize(.small)
-                            Button {
-                                formData.arguments.remove(at: i)
-                            } label: {
-                                Image(systemName: "minus.circle")
-                                    .foregroundStyle(.red.opacity(0.7))
-                            }
-                            .buttonStyle(.plain)
-                        }
+                        TextField("Program", text: $form.program, prompt: Text("/usr/local/bin/tool"))
+                            .labelsHidden()
+                        Button("Choose…", action: chooseProgram)
                     }
                 }
+                problem(errors["program"])
+                TextField("Arguments", text: $form.arguments, prompt: Text("--flag value"))
+                    .disabled(form.customArguments)
+            } footer: {
+                Text(form.customArguments
+                     ? "An argument spans several lines. Edit it in the Plist tab."
+                     : "Separate arguments with spaces. Quote anything that contains a space.")
             }
 
-            Section("Schedule") {
-                Toggle("Run at Load", isOn: $formData.runAtLoad)
-                Toggle("Keep Alive", isOn: $formData.keepAlive)
-
-                if let hour = formData.calendarHour {
-                    Stepper("Hour: \(hour)", value: Binding(
-                        get: { hour },
-                        set: { formData.calendarHour = $0 }
-                    ), in: 0...23)
-                    Stepper("Minute: \(formData.calendarMinute ?? 0)", value: Binding(
-                        get: { formData.calendarMinute ?? 0 },
-                        set: { formData.calendarMinute = $0 }
-                    ), in: 0...59)
-                }
-
-                HStack {
-                    Text("Start Interval (seconds)")
-                    Spacer()
-                    TextField("", value: $formData.startInterval, format: .number)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 100)
-                        .controlSize(.small)
-                }
+            Section("When it runs") {
+                Toggle(isDaemon ? "At boot" : "At login", isOn: $form.runAtLoad)
+                Toggle("Keep it running, and restart it if it exits", isOn: $form.keepAlive)
+                TextField("Every (minutes)", text: $form.everyMinutes, prompt: Text("Off"))
+                problem(errors["every"])
+                TextField("Daily at", text: $form.dailyAt, prompt: Text("Off, or HH:MM"))
+                    .disabled(form.customCalendar)
+                problem(errors["at"] ?? (form.customCalendar ? "A custom schedule. Edit it in the Plist tab." : nil),
+                        isError: errors["at"] != nil)
+                TextField("When this path changes", text: $form.watchPath, prompt: Text("Off"))
+                    .disabled(form.customWatchPaths)
+                problem(form.customWatchPaths ? "Several paths. Edit them in the Plist tab." : nil, isError: false)
             }
 
-            Section("Watch Paths") {
-                ForEach(formData.watchPaths.indices, id: \.self) { i in
-                    HStack {
-                        TextField("Path", text: $formData.watchPaths[i])
-                            .textFieldStyle(.roundedBorder)
-                            .controlSize(.small)
-                        Button {
-                            formData.watchPaths.remove(at: i)
-                        } label: {
-                            Image(systemName: "minus.circle")
-                                .foregroundStyle(.red.opacity(0.7))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                Button("Add Watch Path") {
-                    formData.watchPaths.append("")
-                }
-                .font(.caption)
-            }
-
-            Section("Logging") {
-                TextField("Stdout Path", text: Binding(
-                    get: { formData.standardOutPath ?? "" },
-                    set: { formData.standardOutPath = $0.isEmpty ? nil : $0 }
-                ))
-                .textFieldStyle(.roundedBorder)
-
-                TextField("Stderr Path", text: Binding(
-                    get: { formData.standardErrorPath ?? "" },
-                    set: { formData.standardErrorPath = $0.isEmpty ? nil : $0 }
-                ))
-                .textFieldStyle(.roundedBorder)
-            }
-
-            // Validation errors
-            let errors = formData.validate()
-            if !errors.isEmpty {
-                Section {
-                    ForEach(errors, id: \.self) { error in
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-                }
+            Section("Output") {
+                TextField("Standard output file", text: $form.standardOutPath, prompt: Text("Not saved"))
+                TextField("Error output file", text: $form.standardErrorPath, prompt: Text("Not saved"))
             }
         }
         .formStyle(.grouped)
+        // Inside a TabView: let the tab box draw the background, not the form.
         .scrollContentBackground(.hidden)
+        .disabled(readOnly)
     }
 
-    // MARK: - Step 3: Review
-
-    private var reviewStep: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Review your agent configuration")
-                .font(.headline)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-
-            // Preview XML
-            ScrollView {
-                Text(previewXML())
-                    .font(.system(size: 11, design: .monospaced))
-                    .textSelection(.enabled)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 8))
-            .padding(.horizontal, 20)
-
-            HStack {
-                Toggle("Load agent after creating", isOn: $loadAfterCreate)
-                    .font(.caption)
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-
-            if let error = errorMessage {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 20)
-            }
+    @ViewBuilder
+    private func problem(_ text: String?, isError: Bool = true) -> some View {
+        if let text {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(isError ? Color.red : Color.secondary)
         }
-        .padding(.bottom, 8)
     }
 
-    // MARK: - Actions
-
-    private func browseForProgram() {
+    private func chooseProgram() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = URL(fileURLWithPath: "/usr/local/bin")
         if panel.runModal() == .OK, let url = panel.url {
-            formData.program = url.path
+            form.program = url.path
         }
-    }
-
-    private func createAgent() {
-        isCreating = true
-        errorMessage = nil
-
-        Task {
-            do {
-                try await manager.createAgent(from: formData, andLoad: loadAfterCreate)
-                dismiss()
-            } catch {
-                errorMessage = error.localizedDescription
-                isCreating = false
-            }
-        }
-    }
-
-    private func previewXML() -> String {
-        let dict = formData.toPlistDictionary()
-        guard let data = try? PropertyListSerialization.data(
-            fromPropertyList: dict, format: .xml, options: 0
-        ), let str = String(data: data, encoding: .utf8) else {
-            return "Unable to generate preview"
-        }
-        return str
     }
 }
 
-// MARK: - Template Card
-
-struct TemplateCard: View {
-    let template: AgentTemplate
-    let isSelected: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 10) {
-                Image(systemName: template.icon)
-                    .font(.system(size: 28))
-                    .foregroundStyle(isSelected ? .white : .accentColor)
-
-                Text(template.rawValue)
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundStyle(isSelected ? .white : .primary)
-
-                Text(template.description)
-                    .font(.system(size: 9))
-                    .foregroundStyle(isSelected ? .white.opacity(0.8) : .secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .padding(.horizontal, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(isSelected ? Color.accentColor : (isHovered ? Color.gray.opacity(0.1) : Color.gray.opacity(0.05)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(isSelected ? Color.accentColor : Color.gray.opacity(0.2), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .scaleEffect(isHovered ? 1.02 : 1.0)
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isHovered)
+extension AgentSettingsForm where Header == EmptyView {
+    init(form: Binding<AgentFormData>, errors: [String: String], readOnly: Bool, labelEditable: Bool, isDaemon: Bool) {
+        self.init(form: form, errors: errors, readOnly: readOnly, labelEditable: labelEditable,
+                  isDaemon: isDaemon, header: { EmptyView() })
     }
 }

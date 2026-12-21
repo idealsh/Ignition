@@ -15,7 +15,8 @@ struct LogLine: Identifiable, Equatable {
 class LogTailService: ObservableObject {
     @Published var lines: [LogLine] = []
     @Published var isActive = false
-    @Published var errorMessage: String?
+    /// A log file that exists but this account can't read (root-owned, say).
+    @Published var unreadablePath: String?
 
     private var stdoutSource: DispatchSourceFileSystemObject?
     private var stderrSource: DispatchSourceFileSystemObject?
@@ -27,7 +28,7 @@ class LogTailService: ObservableObject {
     func startTailing(stdoutPath: String?, stderrPath: String?) {
         stop()
         lines = []
-        errorMessage = nil
+        unreadablePath = nil
         isActive = true
 
         if let path = stdoutPath {
@@ -38,8 +39,9 @@ class LogTailService: ObservableObject {
             startTailingFile(path: path, isError: true)
         }
 
+        // shortcut: a file that doesn't exist yet isn't watched for creation;
+        // reopening the Logs tab picks it up.
         if stdoutSource == nil && stderrSource == nil {
-            errorMessage = "Could not open any log files"
             isActive = false
         }
     }
@@ -66,8 +68,9 @@ class LogTailService: ObservableObject {
         let expandedPath = NSString(string: path).expandingTildeInPath
         let fm = FileManager.default
 
-        guard fm.fileExists(atPath: expandedPath),
-              fm.isReadableFile(atPath: expandedPath) else {
+        guard fm.fileExists(atPath: expandedPath) else { return }
+        guard fm.isReadableFile(atPath: expandedPath) else {
+            unreadablePath = path
             return
         }
 

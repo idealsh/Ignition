@@ -29,7 +29,7 @@ struct MenuBarView: View {
                     Text("No pinned agents")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("Right-click agents in Ignition to pin them here")
+                    Text("Choose “Show in menu bar” from an agent’s ⋯ menu to pin it here.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -93,10 +93,10 @@ struct MenuBarAgentRow: View {
                 .frame(width: 8, height: 8)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(agent.displayName)
+                Text(manager.name(for: agent))
                     .font(.system(.caption, weight: .medium))
                     .lineLimit(1)
-                Text(agent.label)
+                Text(manager.nicknames[agent.id] == nil ? agent.context : agent.label)
                     .font(.system(size: 9))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
@@ -113,14 +113,7 @@ struct MenuBarAgentRow: View {
                     set: { shouldLoad in
                         isToggling = true
                         Task {
-                            if shouldLoad {
-                                _ = await manager.loadAgent(agent)
-                            } else {
-                                if agent.status == .running {
-                                    _ = await manager.stopAgent(agent)
-                                }
-                                _ = await manager.unloadAgent(agent)
-                            }
+                            await manager.perform(shouldLoad ? .load : .unload, on: [agent])
                             isToggling = false
                         }
                     }
@@ -132,9 +125,9 @@ struct MenuBarAgentRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background(isHovered ? Color.gray.opacity(0.1) : .clear)
+        .background(isHovered ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear))
         .onHover { isHovered = $0 }
     }
 
-    private var statusColor: Color { agent.status.color }
+    private var statusColor: Color { agent.state.color }
 }

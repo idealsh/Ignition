@@ -1,360 +1,441 @@
 import SwiftUI
 
+enum DetailTab: String, CaseIterable {
+    case overview = "Overview", logs = "Logs", settings = "Settings", plist = "Plist"
+
+    var symbol: String {
+        switch self {
+        case .overview: return "info.circle"
+        case .logs: return "text.alignleft"
+        case .settings: return "slider.horizontal.3"
+        case .plist: return "curlybraces"
+        }
+    }
+}
+
 struct AgentDetailView: View {
     @EnvironmentObject var manager: LaunchAgentManager
     private let selected: LaunchAgent
     private var agent: LaunchAgent { manager.current(selected) }
-    @State private var showingRawPlist = false
-    @State private var showingLogs = true
-    /// The plist as XML text: editing text keeps every value's exact type.
-    @State private var savedXML: String
-    @State private var plistXML: String
+
+    @State private var tab: DetailTab = .overview
+    @State private var renaming = false
+    @State private var nameDraft = ""
+    @FocusState private var nameFocused: Bool
+
+    // Unsaved edits. The plist text is the whole draft; Settings edits are
+    // merged into it when you leave the tab or save, so neither loses the other's.
+    @State private var form: AgentFormData
+    @State private var formBase: AgentFormData
+    @State private var xml: String
+    @State private var xmlBase: String
     @State private var isSaving = false
     @State private var saveError: String?
-    @State private var showSaveSuccess = false
+    @State private var note: String?
 
     init(agent: LaunchAgent) {
-        self.selected = agent
+        selected = agent
+        let form = AgentFormData(plist: agent.plistContents)
         let xml = Self.formatPlist(agent.plistContents)
-        self._savedXML = State(initialValue: xml)
-        self._plistXML = State(initialValue: xml)
+        _form = State(initialValue: form)
+        _formBase = State(initialValue: form)
+        _xml = State(initialValue: xml)
+        _xmlBase = State(initialValue: xml)
     }
 
-    private var isDirty: Bool { plistXML != savedXML }
+    private var isDirty: Bool { form != formBase || xml != xmlBase }
+    private var readOnly: Bool { !agent.domain.isEditable }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                headerSection
-                    .padding(24)
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 12)
 
-                Divider()
-
-                actionsSection
-                    .padding(24)
-
-                Divider()
-
-                propertiesSection
-                    .padding(24)
-
-                // Log viewer section
-                if agent.standardOutPath != nil || agent.standardErrorPath != nil {
-                    Divider()
-                    logSection
-                        .padding(24)
+            TabView(selection: tabBinding) {
+                ForEach(DetailTab.allCases, id: \.self) { tab in
+                    Tab(tab.rawValue, systemImage: tab.symbol, value: tab) {
+                        content(tab)
+                    }
                 }
-
-                Divider()
-
-                Divider()
-
-                plistEditorSection
-                    .padding(24)
             }
-            .frame(minWidth: 360)
+            .padding([.horizontal, .bottom], 16)
+
+            if isDirty && (tab == .settings || tab == .plist) {
+                saveBar
+            }
         }
-        .navigationTitle(agent.displayName)
-        .textSelection(.enabled)
+        // The column's minimum height is measured at a narrower width, where a note in the
+        // header wraps to more lines; past the window's height it pushed the save bar off screen.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .navigationTitle(manager.name(for: agent))
+        // A save elsewhere or a refresh brings new contents: show them unless you're editing.
+        .onChange(of: Self.formatPlist(agent.plistContents)) { _, newXML in
+            if !isDirty { reset(to: newXML) }
+        }
     }
 
     // MARK: - Header
 
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 16) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(statusGradient)
-                        .frame(width: 52, height: 52)
-
-                    Image(systemName: agent.domain.icon)
-                        .font(.system(size: 24))
-                        .foregroundStyle(.white)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(agent.label)
-                        .font(.system(.title3, weight: .bold))
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    HStack(spacing: 8) {
-                        StatusBadge(status: agent.status)
-
-                        if let pid = agent.pid, pid > 0 {
-                            Text("PID \(pid)")
-                                .font(.system(.caption, design: .monospaced))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(.fill.tertiary, in: Capsule())
-                        }
-
-                        Text(agent.domain.rawValue)
-                            .font(.caption)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if renaming {
+                renameField
+            } else {
+                HStack(spacing: 6) {
+                    Text(manager.name(for: agent))
+                        .font(.title2.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .textSelection(.enabled)
+                    Button(action: startRename) {
+                        Image(systemName: "pencil")
+                            .font(.title3)
                             .foregroundStyle(.secondary)
                     }
+                    .buttonStyle(.borderless)
+                    .help("Rename")
+                    .accessibilityLabel("Rename")
+                }
+                if manager.nicknames[agent.id] != nil {
+                    Text(agent.label)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .textSelection(.enabled)
                 }
             }
 
-            // Path
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "doc.text")
+            HStack(spacing: 8) {
+                StateGlyph(state: agent.state)
+                Text(agent.state.title)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(agent.state.color)
+                statusMeta
+            }
+
+            Label {
+                Text("\(agent.domain.kind) · \(LaunchAgent.tilde(agent.domain.path))")
+            } icon: {
+                Image(systemName: agent.domain.icon)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+
+            controls
+
+            if let error = manager.errors[agent.id] {
+                Banner(text: error, style: .error) {
+                    Button("Copy") { copyToPasteboard(error) }
+                    Button("Dismiss") { manager.errors[agent.id] = nil }
+                }
+            }
+            if let note {
+                Banner(text: note, style: .info) {
+                    Button("Dismiss") { self.note = nil }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var statusMeta: some View {
+        switch agent.state {
+        case .running:
+            if let pid = agent.pid {
+                Text("PID \(pid)")
+                    .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
-                    .font(.caption)
-                Text(agent.plistPath)
-                    .font(.system(.caption))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
                     .textSelection(.enabled)
             }
+        case .failed:
+            Text("Exit code \(agent.failedExitStatus ?? 0)").foregroundStyle(.secondary)
+        case .idle:
+            Text(agent.schedule).foregroundStyle(.secondary).lineLimit(1)
+        case .notLoaded:
+            EmptyView()
         }
     }
 
-    // MARK: - Actions
+    private var renameField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                TextField("Name", text: $nameDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.title3)
+                    .focused($nameFocused)
+                    .onSubmit(saveRename)
+                    .onExitCommand { renaming = false }
+                Button("Cancel") { renaming = false }
+                Button("Save", action: saveRename)
+                    .buttonStyle(.borderedProminent)
+            }
+            Text("Only shown in Ignition; the plist keeps its label. Leave it empty to show the label again.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
 
-    @State private var actionInProgress: String?
+    private func startRename() {
+        nameDraft = manager.name(for: agent)
+        renaming = true
+        nameFocused = true
+    }
 
-    private var actionsSection: some View {
-        HStack(spacing: 12) {
-            if agent.status == .running {
-                ActionButton(title: "Stop", icon: "stop.fill", color: .red, isLoading: actionInProgress == "stop") {
-                    actionInProgress = "stop"
-                    Task {
-                        await manager.stopAgent(agent)
-                        withAnimation { actionInProgress = nil }
-                    }
-                }
-                .transition(.scale.combined(with: .opacity))
+    private func saveRename() {
+        manager.rename(agent, to: nameDraft)
+        renaming = false
+    }
+
+    // MARK: - Controls
+
+    private var controls: some View {
+        let busy = manager.busy[agent.id]
+        let loaded = agent.status != .unloaded
+        let running = agent.status == .running
+        return HStack(spacing: 10) {
+            Toggle("Loaded", isOn: Binding(
+                get: { loaded },
+                set: { on in Task { await manager.perform(on ? .load : .unload, on: [agent]) } }
+            ))
+            .toggleStyle(.switch)
+            .disabled(busy != nil)
+
+            Button(role: running ? .destructive : nil) {
+                Task { await manager.perform(running ? .stop : .start, on: [agent]) }
+            } label: {
+                Label(running ? "Stop" : "Run now", systemImage: running ? "stop.fill" : "play.fill")
+            }
+            .foregroundStyle(running ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+            .disabled(!loaded || busy != nil)
+
+            Button {
+                Task { await manager.perform(.reload, on: [agent]) }
+            } label: {
+                Label("Reload", systemImage: "arrow.clockwise")
+            }
+            .disabled(!loaded || busy != nil)
+            .help("Unload and load it again, so launchd rereads its plist")
+
+            if agent.domain.isDaemon {
+                // The title stays for VoiceOver; the hover text explains the padlock.
+                Label("Authentication required", systemImage: "lock.fill")
+                    .labelStyle(.iconOnly)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .help("Authentication is required to control it")
             }
 
-            if agent.status == .unloaded {
-                ActionButton(title: "Load", icon: "arrow.down.circle.fill", color: .blue, isLoading: actionInProgress == "load") {
-                    actionInProgress = "load"
-                    Task {
-                        await manager.loadAgent(agent)
-                        withAnimation { actionInProgress = nil }
-                    }
-                }
-                .transition(.scale.combined(with: .opacity))
-            } else {
-                ActionButton(title: "Unload", icon: "arrow.up.circle.fill", color: .orange, isLoading: actionInProgress == "unload") {
-                    actionInProgress = "unload"
-                    Task {
-                        await manager.unloadAgent(agent)
-                        withAnimation { actionInProgress = nil }
-                    }
-                }
-                .transition(.scale.combined(with: .opacity))
-            }
-
-            if agent.status == .loaded {
-                ActionButton(title: "Start", icon: "play.fill", color: .green, isLoading: actionInProgress == "start") {
-                    actionInProgress = "start"
-                    Task {
-                        await manager.startAgent(agent)
-                        withAnimation { actionInProgress = nil }
-                    }
-                }
-                .transition(.scale.combined(with: .opacity))
-            }
-
-            Divider()
-                .frame(height: 24)
-
-            ActionButton(title: "Finder", icon: "folder.fill", color: .gray) {
-                manager.revealInFinder(agent)
-            }
-
-            ActionButton(title: "Edit", icon: "pencil", color: .gray) {
-                manager.openInEditor(agent)
+            if let busy {
+                ProgressView().controlSize(.small)
+                Text(busy).font(.callout).foregroundStyle(.secondary)
             }
 
             Spacer()
-        }
-        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: agent.status)
-    }
 
-    // MARK: - Properties
-
-    private var propertiesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Configuration")
-                .font(.headline)
-
-            if let program = agent.program {
-                PropertyRow(title: "Program", value: program, icon: "terminal.fill")
-            }
-
-            if let args = agent.programArguments, args.count > 1 {
-                PropertyRow(
-                    title: "Arguments",
-                    value: args.dropFirst().joined(separator: " "),
-                    icon: "text.alignleft"
-                )
-            }
-
-            HStack(spacing: 12) {
-                PropertyChip(title: "KeepAlive", value: agent.isKeepAlive ? "Yes" : "No", icon: "heart.fill")
-                PropertyChip(title: "Run at Load", value: agent.runAtLoad ? "Yes" : "No", icon: "play.circle.fill")
-                PropertyChip(title: "Disabled", value: agent.isDisabled ? "Yes" : "No", icon: "nosign")
-                if let exitStatus = agent.lastExitStatus {
-                    PropertyChip(
-                        title: "Last Exit",
-                        value: exitStatus == 0 ? "0 (OK)" : "\(exitStatus)",
-                        icon: "flag.fill"
-                    )
-                }
-            }
-
-            if let interval = agent.startInterval {
-                PropertyRow(
-                    title: "Start Interval",
-                    value: formatInterval(interval),
-                    icon: "clock.fill"
-                )
-            }
-
-            if let paths = agent.watchPaths {
-                PropertyRow(
-                    title: "Watch Paths",
-                    value: paths.joined(separator: "\n"),
-                    icon: "eye.fill"
-                )
-            }
-
-            if let out = agent.standardOutPath {
-                PropertyRow(title: "Stdout", value: out, icon: "arrow.right.square.fill")
-            }
-
-            if let err = agent.standardErrorPath {
-                PropertyRow(title: "Stderr", value: err, icon: "exclamationmark.square.fill")
-            }
-        }
-    }
-
-    // MARK: - Log Viewer
-
-    private var logSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showingLogs.toggle()
-                }
+            Menu {
+                Button("Rename…", action: startRename)
+                AgentFileMenuItems(agent: agent)
             } label: {
-                HStack {
-                    Image(systemName: showingLogs ? "chevron.down" : "chevron.right")
-                        .font(.caption)
-                    Text("Logs")
-                        .font(.headline)
-                    Spacer()
-                }
-                .contentShape(Rectangle())
+                Label("More", systemImage: "ellipsis.circle")
+                    .labelStyle(.iconOnly)
             }
+            .menuStyle(.button)
             .buttonStyle(.plain)
-
-            if showingLogs {
-                LogViewerView(
-                    stdoutPath: agent.standardOutPath,
-                    stderrPath: agent.standardErrorPath
-                )
-            }
+            .menuIndicator(.hidden)
+            .foregroundStyle(.secondary)
+            .font(.title3)
+            .fixedSize()
+            .help("More actions")
         }
     }
 
-    // MARK: - Plist Editor
+    // MARK: - Tabs
 
-    private var isReadOnly: Bool {
-        !agent.domain.isEditable
+    /// Switching tabs carries unsaved Settings edits into the plist text, and
+    /// edited plist text back into the form.
+    private var tabBinding: Binding<DetailTab> {
+        Binding(get: { tab }, set: { newTab in
+            if tab == .settings, form != formBase, let base = try? PlistWriteService.parse(xml) {
+                xml = Self.formatPlist(form.merged(into: base, from: formBase))
+                formBase = form
+            } else if tab == .plist, xml != xmlBase, let dict = try? PlistWriteService.parse(xml) {
+                form = AgentFormData(plist: dict)
+                formBase = form
+            }
+            tab = newTab
+        })
     }
 
-    private var plistEditorSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showingRawPlist.toggle()
-                    }
-                } label: {
-                    HStack {
-                        Image(systemName: showingRawPlist ? "chevron.down" : "chevron.right")
-                            .font(.caption)
-                        Text("Plist Editor")
-                            .font(.headline)
-                        if isReadOnly {
-                            Text("Read Only")
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.orange.opacity(0.12), in: Capsule())
-                        }
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
+    @ViewBuilder
+    private func content(_ tab: DetailTab) -> some View {
+        switch tab {
+        case .overview:
+            overview
+        case .logs:
+            LogViewerView(stdoutPath: agent.standardOutPath, stderrPath: agent.standardErrorPath,
+                          onAddLogs: readOnly ? nil : { addLogFiles() })
+        case .settings:
+            AgentSettingsForm(form: $form, errors: formErrors, readOnly: readOnly,
+                              labelEditable: false, isDaemon: agent.domain.isDaemon) {
+                if readOnly {
+                    Section { Banner(text: "Installed by macOS. These settings are read-only.", style: .info).inForm() }
+                } else if let why = agent.domain.editReason {
+                    Section { Banner(text: why, style: .warning).inForm() }
                 }
-                .buttonStyle(.plain)
-
-                if showingRawPlist && isDirty && !isReadOnly {
-                    Button {
-                        Task { await savePlist() }
-                    } label: {
-                        Label("Save", systemImage: "square.and.arrow.down")
-                            .font(.system(.caption, weight: .semibold))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(isSaving)
-                }
-
-                if showSaveSuccess {
-                    Label("Saved", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                        .transition(.opacity)
+                if xml != xmlBase, (try? PlistWriteService.parse(xml)) == nil {
+                    Section { Banner(text: "The plist text has an error. Fix it in the Plist tab, or revert.", style: .error).inForm() }
                 }
             }
-
-            if let error = saveError {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-
-            if showingRawPlist {
-                TextEditor(text: $plistXML)
-                    .font(.system(size: 11, design: .monospaced))
+        case .plist:
+            VStack(alignment: .leading, spacing: 0) {
+                Text("The raw property list. Editing it as text keeps every value's exact type; it's checked before saving.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                Divider()
+                TextEditor(text: $xml)
+                    .font(.system(size: 12, design: .monospaced))
                     .autocorrectionDisabled()
-                    .scrollContentBackground(.hidden)
-                    .padding(8)
-                    .frame(minHeight: 260, maxHeight: 480)
-                    .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 8))
-                    .disabled(isReadOnly)
+                    .disabled(readOnly)
             }
         }
     }
 
-    private func savePlist() async {
-        let requiresAdmin = agent.domain == .globalAgents || agent.domain == .globalDaemons
-        let xml = plistXML
+    /// A grouped Form, like System Settings: the system draws the surfaces.
+    private var overview: some View {
+        Form {
+            if let code = agent.failedExitStatus {
+                Section {
+                    Banner(text: "Last run failed with exit code \(code)", style: .error) {
+                        Button("Open logs") { tab = .logs }
+                    } detail: {
+                        let lines = Self.lastLines(of: agent.standardErrorPath ?? agent.standardOutPath, count: 2)
+                        Text(lines.isEmpty ? "No error output was saved." : lines.joined(separator: "\n"))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    .inForm()
+                }
+            }
+
+            Section {
+                stackedRow("Program", lines: [agent.program ?? "None"])
+                if !agent.arguments.isEmpty {
+                    // Quoted like the Settings field, so an argument with spaces stays one argument.
+                    stackedRow("Arguments", lines: [agent.arguments.map(AgentFormData.quote).joined(separator: " ")])
+                }
+                LabeledContent("When", value: agent.schedule)
+                LabeledContent("Process") {
+                    if let pid = agent.pid {
+                        Text("PID \(pid)").monospaced().textSelection(.enabled)
+                    } else if agent.status == .loaded, let code = agent.lastExitStatus {
+                        Text("Not running · last exit code \(code)")
+                    } else {
+                        Text("Not running")
+                    }
+                }
+                let outputPaths = [agent.standardOutPath, agent.standardErrorPath == agent.standardOutPath ? nil : agent.standardErrorPath]
+                    .compactMap { $0 }
+                if outputPaths.isEmpty {
+                    LabeledContent("Output") {
+                        HStack {
+                            Text("Not saved")
+                            if !readOnly { Button("Add log files", action: addLogFiles) }
+                        }
+                    }
+                } else {
+                    stackedRow("Output", lines: outputPaths.map(LaunchAgent.tilde))
+                }
+                stackedRow("File", lines: [LaunchAgent.tilde(agent.plistPath)])
+            } footer: {
+                if readOnly {
+                    Text("Installed by macOS. Its file is read-only, and stopping it can break parts of macOS.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        // Inside a TabView: let the tab box draw the background, not the form.
+        .scrollContentBackground(.hidden)
+    }
+
+    /// Paths and arguments can be long: one per line, read left to right under the label.
+    private func stackedRow(_ label: String, lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .monospaced()
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func addLogFiles() {
+        form.addLogFiles(in: agent.domain.logDirectory)
+        tab = .settings
+        note = "Log paths filled in. Save to apply them."
+    }
+
+    // MARK: - Saving
+
+    private var formErrors: [String: String] {
+        form == formBase ? [:] : form.validate()
+    }
+
+    private var saveBar: some View {
+        HStack {
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            } else {
+                Text("Unsaved changes" + (agent.status != .unloaded ? ". Saving reloads the agent." : "."))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Revert") { reset(to: Self.formatPlist(agent.plistContents)) }
+                .disabled(isSaving)
+            Button("Save") { Task { await save() } }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("s")
+                .disabled(isSaving || !formErrors.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func reset(to newXML: String) {
+        let contents = (try? PlistWriteService.parse(newXML)) ?? agent.plistContents
+        form = AgentFormData(plist: contents)
+        formBase = form
+        xml = newXML
+        xmlBase = newXML
+        saveError = nil
+    }
+
+    private func save() async {
         isSaving = true
         defer { isSaving = false }
-
+        let wasLoaded = agent.status != .unloaded
         do {
-            let dict = try PlistWriteService.parse(xml)
-            try await PlistWriteService.write(dict, to: agent.plistPath, requiresAdmin: requiresAdmin)
-            savedXML = xml
-            saveError = nil
-            withAnimation { showSaveSuccess = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                withAnimation { showSaveSuccess = false }
-            }
-            await manager.reloadPlistContents(for: agent)
-            // launchd keeps the old settings until the job is loaded again.
-            if agent.status != .unloaded {
-                await manager.reloadAgent(agent)
-            }
+            let dict = form.merged(into: try PlistWriteService.parse(xml), from: formBase)
+            try await manager.save(dict, for: agent)
+            reset(to: Self.formatPlist(manager.current(agent).plistContents))
+            note = wasLoaded ? "Saved and reloaded. launchd now uses the new settings."
+                             : "Saved. The changes apply next time it’s loaded."
         } catch {
             saveError = error.localizedDescription
         }
@@ -362,186 +443,95 @@ struct AgentDetailView: View {
 
     // MARK: - Helpers
 
-    private var statusGradient: LinearGradient {
-        let color = agent.status.color
-        return LinearGradient(
-            colors: [color, color.opacity(0.7)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    private func formatInterval(_ seconds: Int) -> String {
-        if seconds < 60 { return "\(seconds)s" }
-        if seconds < 3600 { return "\(seconds / 60)m \(seconds % 60)s" }
-        return "\(seconds / 3600)h \((seconds % 3600) / 60)m"
-    }
-
-    private static func formatPlist(_ dict: [String: Any]) -> String {
-        guard let data = try? PropertyListSerialization.data(
-            fromPropertyList: dict,
-            format: .xml,
-            options: 0
-        ), let string = String(data: data, encoding: .utf8) else {
-            return "Unable to serialize plist"
+    static func formatPlist(_ dict: [String: Any]) -> String {
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0) else {
+            return ""
         }
-        return string
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The last non-empty lines of a log file, read from its final 4 KB.
+    static func lastLines(of path: String?, count: Int) -> [String] {
+        guard let path, let handle = FileHandle(forReadingAtPath: NSString(string: path).expandingTildeInPath) else { return [] }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: size > 4096 ? size - 4096 : 0)
+        let text = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+        return Array(text.split(separator: "\n").map(String.init).suffix(count))
     }
 }
 
-// MARK: - Components
+/// An inline message tied to what it's about, in place of a modal alert.
+struct Banner<Actions: View, Detail: View>: View {
+    enum Style { case error, warning, info }
 
-struct StatusBadge: View {
-    let status: AgentStatus
+    let text: String
+    let style: Style
+    @ViewBuilder var actions: () -> Actions
+    @ViewBuilder var detail: () -> Detail
+    /// Off inside a Form section, which already draws the surface.
+    var hasSurface = true
+
+    func inForm() -> Self {
+        var copy = self
+        copy.hasSurface = false
+        return copy
+    }
+
+    init(text: String, style: Style,
+         @ViewBuilder actions: @escaping () -> Actions,
+         @ViewBuilder detail: @escaping () -> Detail) {
+        self.text = text
+        self.style = style
+        self.actions = actions
+        self.detail = detail
+    }
+
+    private var color: Color {
+        switch style {
+        case .error: return .red
+        case .warning: return .orange
+        case .info: return .blue
+        }
+    }
+
+    private var symbol: String {
+        switch style {
+        case .error: return "exclamationmark.triangle.fill"
+        case .warning: return "lock.fill"
+        case .info: return "info.circle.fill"
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 4) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-            Text(status.rawValue)
-                .font(.system(.caption, weight: .semibold))
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(color.opacity(0.12), in: Capsule())
-    }
-
-    private var color: Color { status.color }
-}
-
-struct ActionButton: View {
-    let title: String
-    let icon: String
-    let color: Color
-    var isLoading: Bool = false
-    let action: () -> Void
-
-    @State private var isHovered = false
-    @State private var isPressed = false
-
-    var body: some View {
-        Button {
-            guard !isLoading else { return }
-            action()
-        } label: {
-            HStack(spacing: 6) {
-                // One symbol view instead of swapping in a ProgressView: the AppKit
-                // spinner balloons during scale transitions, a symbol stays icon-sized.
-                Image(systemName: isLoading ? "arrow.trianglehead.2.clockwise" : icon)
-                    .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isLoading)
-                    .contentTransition(.symbolEffect(.replace))
-                Text(title)
-            }
-            .font(.system(.caption, weight: .semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isHovered ? color.opacity(0.15) : color.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(color.opacity(0.3), lineWidth: 1)
-            )
-            .foregroundStyle(color)
-            .scaleEffect(isPressed ? 0.94 : 1.0)
-            .opacity(isLoading ? 0.7 : 1.0)
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .pressEvents(onPress: { isPressed = true }, onRelease: { isPressed = false })
-        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: isHovered)
-        .animation(.spring(response: 0.2, dampingFraction: 0.5), value: isPressed)
-        .animation(.easeInOut(duration: 0.2), value: isLoading)
-    }
-}
-
-// Helper for detecting press state
-struct PressModifier: ViewModifier {
-    var onPress: () -> Void
-    var onRelease: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in onPress() }
-                    .onEnded { _ in onRelease() }
-            )
-    }
-}
-
-extension View {
-    func pressEvents(onPress: @escaping () -> Void, onRelease: @escaping () -> Void) -> some View {
-        modifier(PressModifier(onPress: onPress, onRelease: onRelease))
-    }
-}
-
-/// Full-width row for long values like paths
-struct PropertyRow: View {
-    let title: String
-    let value: String
-    let icon: String
-    @State private var isHovered = false
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(isHovered ? .primary : .secondary)
-                .frame(width: 20, alignment: .center)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(.caption2, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-
-                Text(value)
-                    .font(.system(.callout))
-                    .lineLimit(4)
-                    .truncationMode(.middle)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .fontWeight(style == .error ? .medium : .regular)
                     .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                detail()
             }
+            Spacer(minLength: 8)
+            HStack { actions() }
+                .controlSize(.small)
         }
-        .padding(10)
+        .padding(hasSurface ? 10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isHovered ? Color.gray.opacity(0.12) : Color.gray.opacity(0.06))
-        )
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.15), value: isHovered)
+        .background(hasSurface ? AnyShapeStyle(.fill.quaternary) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
-/// Compact chip for boolean/short values
-struct PropertyChip: View {
-    let title: String
-    let value: String
-    let icon: String
-    @State private var isHovered = false
+extension Banner where Detail == EmptyView {
+    init(text: String, style: Style, @ViewBuilder actions: @escaping () -> Actions) {
+        self.init(text: text, style: style, actions: actions, detail: { EmptyView() })
+    }
+}
 
-    var body: some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(isHovered ? .primary : .secondary)
-            Text(value)
-                .font(.system(.caption, weight: .semibold))
-            Text(title)
-                .font(.system(.caption2))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isHovered ? Color.gray.opacity(0.12) : Color.gray.opacity(0.06))
-        )
-        .scaleEffect(isHovered ? 1.04 : 1.0)
-        .onHover { isHovered = $0 }
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isHovered)
+extension Banner where Actions == EmptyView, Detail == EmptyView {
+    init(text: String, style: Style) {
+        self.init(text: text, style: style, actions: { EmptyView() }, detail: { EmptyView() })
     }
 }

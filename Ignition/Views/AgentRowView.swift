@@ -6,119 +6,71 @@ struct AgentRowView: View {
     private var agent: LaunchAgent { manager.current(selected) }
 
     init(agent: LaunchAgent) { selected = agent }
-    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            // Animated status indicator
-            ZStack {
-                if agent.status == .running {
-                    Circle()
-                        .fill(statusColor.opacity(0.25))
-                        .frame(width: 18, height: 18)
-                        .scaleEffect(isHovered ? 1.3 : 1.0)
-                }
-                Image(systemName: agent.status.icon)
-                    .font(.system(size: 10))
-                    .foregroundStyle(statusColor)
-                    .symbolEffect(.pulse, options: .repeating, isActive: agent.status == .running)
-            }
-            .frame(width: 20)
-            .animation(.easeInOut(duration: 0.2), value: isHovered)
-
-            // Agent info
-            VStack(alignment: .leading, spacing: 2) {
-                Text(agent.label)
-                    .font(.system(.body, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                HStack(spacing: 8) {
-                    if let program = agent.program {
-                        Text(shortenPath(program))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    if agent.isKeepAlive {
-                        TagView(text: "KeepAlive", color: .blue)
-                    }
-
-                    if agent.runAtLoad {
-                        TagView(text: "RunAtLoad", color: .purple)
-                    }
-
-                    if agent.watchPaths != nil {
-                        TagView(text: "WatchPaths", color: .orange)
-                    }
-
-                    if agent.startInterval != nil {
-                        TagView(text: "Interval", color: .teal)
-                    }
-
-                    if let code = agent.failedExitStatus {
-                        TagView(text: "Exit \(code)", color: .red)
-                    }
-                }
-            }
-
-            Spacer()
-
-            // Pin indicator
-            if manager.isPinned(agent) {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.orange)
-                    .rotationEffect(.degrees(45))
-            }
-
-            // PID badge
-            if let pid = agent.pid, pid > 0 {
-                Text("PID \(pid)")
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 6))
-            }
-
-            // Status text
-            Text(agent.status.rawValue)
+        let nickname = manager.nicknames[agent.id]
+        HStack(spacing: 8) {
+            Image(systemName: agent.domain.icon)
                 .font(.caption)
-                .fontWeight(.medium)
-                .foregroundStyle(statusColor)
-                .frame(width: 64, alignment: .trailing)
+                .foregroundStyle(agent.domain.isSystem ? .tertiary : .secondary)
+                .frame(width: 18)
+                .help(agent.domain.kind)
+                .accessibilityLabel(agent.domain.kind)
+
+            VStack(alignment: .leading, spacing: 2) {
+                // The end of a label tells agents apart, so long names lose their start.
+                Text(nickname ?? agent.label)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Text(nickname == nil ? agent.context : agent.label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 4) {
+                    statusWord
+                    StateGlyph(state: agent.state)
+                }
+                Text(agent.trigger)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .fixedSize()
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 4)
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            isHovered = hovering
-        }
+        .padding(.vertical, 3)
     }
 
-    private var statusColor: Color { agent.status.color }
-
-    private func shortenPath(_ path: String) -> String {
-        let home = NSHomeDirectory()
-        if path.hasPrefix(home) {
-            return "~" + path.dropFirst(home.count)
+    @ViewBuilder
+    private var statusWord: some View {
+        if let busy = manager.busy[agent.id] {
+            Text(busy).foregroundStyle(.secondary)
+                .font(.caption.weight(.medium))
+        } else if manager.errors[agent.id] != nil {
+            Text("Error").foregroundStyle(.red)
+                .font(.caption.weight(.medium))
+        } else {
+            Text(agent.statusWord).foregroundStyle(agent.state.color)
+                .font(.caption.weight(.medium))
         }
-        return path
     }
 }
 
-struct TagView: View {
-    let text: String
-    let color: Color
+/// The state's symbol, which differs in shape as well as colour.
+struct StateGlyph: View {
+    let state: AgentState
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+        Image(systemName: state.symbol)
+            .font(.system(size: state == .running ? 8 : 11))
+            .foregroundStyle(state.color)
+            .frame(width: 14)
+            .accessibilityLabel(state.title)
     }
 }
