@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ignition — macOS Launch Agent Manager</title>
-    <meta name="description" content="A modern, native macOS launch agent manager built with SwiftUI. Browse, control, create, and monitor launchd agents and daemons.">
+    <meta name="description" content="A modern, native macOS launch agent manager built with SwiftUI. Browse, control, create, and edit launchd agents and daemons.">
     <style>
         :root {
             --bg: #0a0a0a;
@@ -405,7 +405,7 @@
     <div class="container">
         <span class="hero-icon">🔥</span>
         <h1>Ignition</h1>
-        <p class="subtitle">A modern, native macOS launch agent manager. Browse, control, create, and monitor launchd services — all from one app.</p>
+        <p class="subtitle">A modern, native macOS launch agent manager. Browse, control, create, and edit launchd services — all from one app.</p>
         <div class="hero-buttons">
             <a href="https://github.com/Acelogic/Ignition/releases/latest/download/Ignition-1.0.0.dmg" class="btn btn-primary">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -442,12 +442,7 @@
             <div class="screenshot-card">
                 <img src="screenshots/agent-detail.png" alt="Agent Detail" loading="lazy">
                 <h3>Agent Detail</h3>
-                <p>Action buttons, config properties, live logs, activity history, and plist editor.</p>
-            </div>
-            <div class="screenshot-card">
-                <img src="screenshots/health-dashboard.png" alt="Health Dashboard" loading="lazy">
-                <h3>Health Dashboard</h3>
-                <p>Overview cards, problem detection, CPU/memory monitoring for running agents.</p>
+                <p>Action buttons, config properties, live logs, and plist editor.</p>
             </div>
         </div>
     </div>
@@ -476,7 +471,7 @@
             <div class="feature-card">
                 <span class="feature-icon">✏️</span>
                 <h3>In-App Plist Editor</h3>
-                <p>Recursive key-value editor with type-aware controls. Auto-backup, admin password prompt for global domains, read-only for system plists.</p>
+                <p>Edit the plist as XML, checked before saving. Auto-backup, admin password prompt for global domains, read-only for system plists. Loaded agents reload so edits take effect.</p>
                 <span class="feature-tag" style="background: rgba(255, 159, 28, 0.15); color: var(--accent2);">Editing</span>
             </div>
 
@@ -494,33 +489,9 @@
                 <span class="feature-tag" style="background: rgba(255, 107, 53, 0.15); color: var(--accent);">Convenience</span>
             </div>
 
-            <div class="feature-card">
-                <span class="feature-icon">💓</span>
-                <h3>Health Dashboard</h3>
-                <p>Live CPU and memory monitoring. Crash loop detection. Problem agent alerts. Overview cards with at-a-glance system health.</p>
-                <span class="feature-tag" style="background: rgba(255, 69, 58, 0.15); color: var(--red);">Monitoring</span>
-            </div>
 
-            <div class="feature-card">
-                <span class="feature-icon">📜</span>
-                <h3>Activity History</h3>
-                <p>SQLite-backed event log. Tracks start, stop, crash, load, and unload events. Per-agent and global timelines with relative timestamps.</p>
-                <span class="feature-tag" style="background: rgba(10, 132, 255, 0.15); color: var(--blue);">Tracking</span>
-            </div>
 
-            <div class="feature-card">
-                <span class="feature-icon">🔔</span>
-                <h3>Notifications</h3>
-                <p>macOS notifications when pinned agents crash or stop. Configurable alerts using the native UserNotifications framework.</p>
-                <span class="feature-tag" style="background: rgba(255, 69, 58, 0.15); color: var(--red);">Alerts</span>
-            </div>
 
-            <div class="feature-card">
-                <span class="feature-icon">📦</span>
-                <h3>Import / Export</h3>
-                <p>Export agents as plist bundles. Import from files or folders. One-click backup of all user agents to timestamped directories.</p>
-                <span class="feature-tag" style="background: rgba(48, 209, 88, 0.15); color: var(--green);">Portability</span>
-            </div>
         </div>
     </div>
 </section>
@@ -532,7 +503,6 @@
             <div class="arch-column">
                 <h3>Models</h3>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--blue)"></span> LaunchAgent.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--blue)"></span> PlistValue.swift</div>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--blue)"></span> AgentTemplate.swift</div>
             </div>
             <div class="arch-column">
@@ -540,10 +510,6 @@
                 <div class="arch-item"><span class="arch-dot" style="background: var(--green)"></span> LaunchDService.swift</div>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--green)"></span> LogTailService.swift</div>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--green)"></span> PlistWriteService.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--green)"></span> ActivityHistoryService.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--green)"></span> HealthMonitorService.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--green)"></span> NotificationService.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--green)"></span> ImportExportService.swift</div>
             </div>
             <div class="arch-column">
                 <h3>Views</h3>
@@ -551,11 +517,8 @@
                 <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> AgentListView.swift</div>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> AgentDetailView.swift</div>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> LogViewerView.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> PlistEditorView.swift</div>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> CreateAgentView.swift</div>
                 <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> MenuBarView.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> HealthDashboardView.swift</div>
-                <div class="arch-item"><span class="arch-dot" style="background: var(--purple)"></span> ActivityHistoryView.swift</div>
             </div>
         </div>
     </div>

@@ -7,50 +7,32 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		00768A6B4AC1C35B9C68D30A /* HealthMonitorService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CC6B19EF6AF25E5A85912BA /* HealthMonitorService.swift */; };
 		01BFA80CD2B3735F0D481BF0 /* LogTailService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D94BB0B348A4D7C7B5C54131 /* LogTailService.swift */; };
-		0265FB199AAEAD04FCA63C23 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = A24F329CFD41100FEB8747F4 /* libsqlite3.tbd */; };
 		1D8218190ED5C4912DE874B8 /* LogViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49743BA2D88A1D77A79C13F6 /* LogViewerView.swift */; };
 		1D93C1C342F2B80CC198E74D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4F06BF8011D19F52B6FF9326 /* Assets.xcassets */; };
 		21D3C484E9938FD2A30DCF74 /* LaunchDService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F41472089A9FDB01A4D625B0 /* LaunchDService.swift */; };
 		22288258B58AE11D45A3D27D /* LaunchAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF74C69DDBD6CB764AFB6A1E /* LaunchAgent.swift */; };
 		2E8AFCBF3063CD538B247DFA /* PlistWriteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5008A11091E3F5BE44117CA5 /* PlistWriteService.swift */; };
 		37750B80F2ED4B248A2F7AE6 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ECC706F905DF1831C6ED88B /* ContentView.swift */; };
-		4200F9BAD08CD8BE4E167F3B /* PlistEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B162856F5C6A0AB9BF7EBAF /* PlistEditorView.swift */; };
 		4B4D41C222E8A5B1B51DA082 /* CreateAgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 730F97498E7996FE333520A3 /* CreateAgentView.swift */; };
 		519185CB8552CA586F0BB6F8 /* AgentListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5371BDB668B6C3A39BF288B /* AgentListView.swift */; };
-		5A97F5EE8F6B799CC89B97C5 /* HealthDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54CA7C79FE74C965811F733B /* HealthDashboardView.swift */; };
-		5D0F2D8FD2385EF26AFDB4AC /* PlistValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E2EF98AA608A1E3AC8A4619 /* PlistValue.swift */; };
 		7955E3164E43D96A99E7A7A3 /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B1DD42E6067C6CEF5416742 /* MenuBarView.swift */; };
-		7A147EEA8244CC0C15B39B7D /* ActivityHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CD064544D01095D11CEF8FA /* ActivityHistoryView.swift */; };
 		8143DCDC5DC1A6A03DF1B936 /* AgentRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2998A67A713E55ABDE4607 /* AgentRowView.swift */; };
 		8551CD8DCB8F91AAB73ABB54 /* AgentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60737E7F30D81EE8C740920 /* AgentDetailView.swift */; };
-		8E8D663133B5457FF4204B7A /* ImportExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ABF8D0CAB1D9BC5F2D1194C /* ImportExportService.swift */; };
-		997AC6EA02F4710CAC4B774B /* ActivityHistoryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 653AA7B5875CCB25D308CF66 /* ActivityHistoryService.swift */; };
 		9E67AF34912A24156FDB14EA /* AgentTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84400D0E160C8F6E602EF9C5 /* AgentTemplate.swift */; };
 		B088A9CB21BB2389519FDB8A /* IgnitionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844B050EB860E8DA9912A7F3 /* IgnitionApp.swift */; };
-		D9AC532A757CD03D67EAB589 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8712384CF50A82B4A6824C87 /* NotificationService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		1E2EF98AA608A1E3AC8A4619 /* PlistValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlistValue.swift; sourceTree = "<group>"; };
 		1ECC706F905DF1831C6ED88B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		2ABF8D0CAB1D9BC5F2D1194C /* ImportExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportExportService.swift; sourceTree = "<group>"; };
 		49743BA2D88A1D77A79C13F6 /* LogViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogViewerView.swift; sourceTree = "<group>"; };
 		4F06BF8011D19F52B6FF9326 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5008A11091E3F5BE44117CA5 /* PlistWriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlistWriteService.swift; sourceTree = "<group>"; };
-		54CA7C79FE74C965811F733B /* HealthDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthDashboardView.swift; sourceTree = "<group>"; };
-		5CC6B19EF6AF25E5A85912BA /* HealthMonitorService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthMonitorService.swift; sourceTree = "<group>"; };
-		5CD064544D01095D11CEF8FA /* ActivityHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityHistoryView.swift; sourceTree = "<group>"; };
-		653AA7B5875CCB25D308CF66 /* ActivityHistoryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityHistoryService.swift; sourceTree = "<group>"; };
 		6B1DD42E6067C6CEF5416742 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
 		71DA57BA0D089D84C10BDA88 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		730F97498E7996FE333520A3 /* CreateAgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateAgentView.swift; sourceTree = "<group>"; };
 		84400D0E160C8F6E602EF9C5 /* AgentTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTemplate.swift; sourceTree = "<group>"; };
 		844B050EB860E8DA9912A7F3 /* IgnitionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IgnitionApp.swift; sourceTree = "<group>"; };
-		8712384CF50A82B4A6824C87 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
-		8B162856F5C6A0AB9BF7EBAF /* PlistEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlistEditorView.swift; sourceTree = "<group>"; };
-		A24F329CFD41100FEB8747F4 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		C5371BDB668B6C3A39BF288B /* AgentListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListView.swift; sourceTree = "<group>"; };
 		D02380B825893CEE88B0D323 /* Ignition.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ignition.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D94BB0B348A4D7C7B5C54131 /* LogTailService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogTailService.swift; sourceTree = "<group>"; };
@@ -65,7 +47,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0265FB199AAEAD04FCA63C23 /* libsqlite3.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -75,16 +56,13 @@
 		122DA97B80899082E329E075 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				5CD064544D01095D11CEF8FA /* ActivityHistoryView.swift */,
 				F60737E7F30D81EE8C740920 /* AgentDetailView.swift */,
 				C5371BDB668B6C3A39BF288B /* AgentListView.swift */,
 				DD2998A67A713E55ABDE4607 /* AgentRowView.swift */,
 				1ECC706F905DF1831C6ED88B /* ContentView.swift */,
 				730F97498E7996FE333520A3 /* CreateAgentView.swift */,
-				54CA7C79FE74C965811F733B /* HealthDashboardView.swift */,
 				49743BA2D88A1D77A79C13F6 /* LogViewerView.swift */,
 				6B1DD42E6067C6CEF5416742 /* MenuBarView.swift */,
-				8B162856F5C6A0AB9BF7EBAF /* PlistEditorView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -102,20 +80,11 @@
 			path = Ignition;
 			sourceTree = "<group>";
 		};
-		330FAF000AF839A10D8AFE7D /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				A24F329CFD41100FEB8747F4 /* libsqlite3.tbd */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
 		60FF4B1738EF18100FEE98BC /* Models */ = {
 			isa = PBXGroup;
 			children = (
 				84400D0E160C8F6E602EF9C5 /* AgentTemplate.swift */,
 				DF74C69DDBD6CB764AFB6A1E /* LaunchAgent.swift */,
-				1E2EF98AA608A1E3AC8A4619 /* PlistValue.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -132,7 +101,6 @@
 			isa = PBXGroup;
 			children = (
 				1E6AE0ED009C535FB29D927C /* Ignition */,
-				330FAF000AF839A10D8AFE7D /* Frameworks */,
 				A8836C453FED40F0B34DC6A8 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -140,12 +108,8 @@
 		ED8174EFDC1DB31216F93E48 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-				653AA7B5875CCB25D308CF66 /* ActivityHistoryService.swift */,
-				5CC6B19EF6AF25E5A85912BA /* HealthMonitorService.swift */,
-				2ABF8D0CAB1D9BC5F2D1194C /* ImportExportService.swift */,
 				F41472089A9FDB01A4D625B0 /* LaunchDService.swift */,
 				D94BB0B348A4D7C7B5C54131 /* LogTailService.swift */,
-				8712384CF50A82B4A6824C87 /* NotificationService.swift */,
 				5008A11091E3F5BE44117CA5 /* PlistWriteService.swift */,
 			);
 			path = Services;
@@ -222,26 +186,18 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				997AC6EA02F4710CAC4B774B /* ActivityHistoryService.swift in Sources */,
-				7A147EEA8244CC0C15B39B7D /* ActivityHistoryView.swift in Sources */,
 				8551CD8DCB8F91AAB73ABB54 /* AgentDetailView.swift in Sources */,
 				519185CB8552CA586F0BB6F8 /* AgentListView.swift in Sources */,
 				8143DCDC5DC1A6A03DF1B936 /* AgentRowView.swift in Sources */,
 				9E67AF34912A24156FDB14EA /* AgentTemplate.swift in Sources */,
 				37750B80F2ED4B248A2F7AE6 /* ContentView.swift in Sources */,
 				4B4D41C222E8A5B1B51DA082 /* CreateAgentView.swift in Sources */,
-				5A97F5EE8F6B799CC89B97C5 /* HealthDashboardView.swift in Sources */,
-				00768A6B4AC1C35B9C68D30A /* HealthMonitorService.swift in Sources */,
 				B088A9CB21BB2389519FDB8A /* IgnitionApp.swift in Sources */,
-				8E8D663133B5457FF4204B7A /* ImportExportService.swift in Sources */,
 				22288258B58AE11D45A3D27D /* LaunchAgent.swift in Sources */,
 				21D3C484E9938FD2A30DCF74 /* LaunchDService.swift in Sources */,
 				01BFA80CD2B3735F0D481BF0 /* LogTailService.swift in Sources */,
 				1D8218190ED5C4912DE874B8 /* LogViewerView.swift in Sources */,
 				7955E3164E43D96A99E7A7A3 /* MenuBarView.swift in Sources */,
-				D9AC532A757CD03D67EAB589 /* NotificationService.swift in Sources */,
-				4200F9BAD08CD8BE4E167F3B /* PlistEditorView.swift in Sources */,
-				5D0F2D8FD2385EF26AFDB4AC /* PlistValue.swift in Sources */,
 				2E8AFCBF3063CD538B247DFA /* PlistWriteService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -351,7 +307,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.acelogic.ignition;
+				PRODUCT_BUNDLE_IDENTIFIER = com.acelogic.ignition.dev;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;

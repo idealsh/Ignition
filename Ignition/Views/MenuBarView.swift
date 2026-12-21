@@ -136,13 +136,5 @@ struct MenuBarAgentRow: View {
         .onHover { isHovered = $0 }
     }
 
-    private var statusColor: Color {
-        switch agent.status {
-        case .running: return .green
-        case .loaded: return .blue
-        case .unloaded: return .gray
-        case .error: return .red
-        case .unknown: return .orange
-        }
-    }
+    private var statusColor: Color { agent.status.color }
 }

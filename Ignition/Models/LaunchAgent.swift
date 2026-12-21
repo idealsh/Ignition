@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 enum AgentDomain: String, CaseIterable, Identifiable {
     case userAgents = "User Agents"
@@ -39,22 +39,21 @@ enum AgentDomain: String, CaseIterable, Identifiable {
 
     /// Daemons live in launchd's system domain, so controlling them needs root.
     var isDaemon: Bool { self == .globalDaemons || self == .systemDaemons }
+
+    /// launchctl's name for that domain: the system domain or this user's GUI session.
+    var launchdTarget: String { isDaemon ? "system" : "gui/\(getuid())" }
 }
 
 enum AgentStatus: String {
     case loaded = "Loaded"
     case unloaded = "Unloaded"
     case running = "Running"
-    case error = "Error"
-    case unknown = "Unknown"
 
-    var color: String {
+    var color: Color {
         switch self {
-        case .running: return "green"
-        case .loaded: return "blue"
-        case .unloaded: return "gray"
-        case .error: return "red"
-        case .unknown: return "orange"
+        case .running: return .green
+        case .loaded: return .blue
+        case .unloaded: return .gray
         }
     }
 
@@ -63,8 +62,6 @@ enum AgentStatus: String {
         case .running: return "circle.fill"
         case .loaded: return "circle.lefthalf.filled"
         case .unloaded: return "circle"
-        case .error: return "exclamationmark.circle.fill"
-        case .unknown: return "questionmark.circle"
         }
     }
 }
@@ -121,6 +118,13 @@ struct LaunchAgent: Identifiable, Hashable {
 
     var standardErrorPath: String? {
         plistContents["StandardErrorPath"] as? String
+    }
+
+    /// Last exit code if the job failed. launchd itself ends idle jobs with
+    /// SIGKILL (-9) and stops them with SIGTERM (-15), so those aren't failures.
+    var failedExitStatus: Int? {
+        guard status != .running, let code = lastExitStatus, ![0, -9, -15].contains(code) else { return nil }
+        return code
     }
 
     var isDisabled: Bool {

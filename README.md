@@ -1,6 +1,6 @@
 # Ignition
 
-A modern, native macOS launch agent manager built with SwiftUI. Browse, control, create, and monitor launchd agents and daemons — all from one app.
+A modern, native macOS launch agent manager built with SwiftUI. Browse, control, create, and edit launchd agents and daemons — all from one app.
 
 Ignition is a free, open-source alternative to LaunchControl.
 
@@ -28,14 +28,9 @@ Browse agents across all launchd domains with status indicators, tags, and searc
 ![Agent List](docs/screenshots/agent-list.png)
 
 ### Agent Detail
-Full agent detail view with action buttons, configuration properties, activity history, and plist editor.
+Full agent detail view with action buttons, configuration properties, live logs, and plist editor.
 
 ![Agent Detail](docs/screenshots/agent-detail.png)
-
-### Health Dashboard
-At-a-glance system health with overview cards, problem agent detection, and resource monitoring for running agents.
-
-![Health Dashboard](docs/screenshots/health-dashboard.png)
 
 ## Features
 
@@ -43,18 +38,19 @@ At-a-glance system health with overview cards, problem agent detection, and reso
 - **Browse all domains** — User Agents, Global Agents/Daemons, System Agents/Daemons
 - **Start, Stop, Load, Unload** — Full launchctl control with one click
 - **Search & Filter** — Quickly find agents by label or program path
+- **Failed exit codes** — Agents whose last run failed are tagged with the exit code
 - **Bulk Operations** — Multi-select agents for batch load/unload/start/stop
 
 ### Live Log Viewer
 - Real-time log tailing using kqueue file monitoring
-- Supports both stdout and stderr paths
+- Supports both stdout and stderr paths (tailed once when they're the same file)
 - Auto-scroll, search filtering, copy, and clear
 - Stderr lines highlighted in red
 
 ### In-App Plist Editor
-- Recursive key-value editor with type-aware controls
-- Add/remove keys, edit nested dictionaries and arrays
+- Edit the plist as XML; it is checked before saving
 - Automatic backup before saving
+- A loaded agent is reloaded after saving, so the change takes effect
 - Read-only mode for system domains
 - Admin password prompt for global domains (via AppleScript)
 
@@ -67,28 +63,6 @@ At-a-glance system health with overview cards, problem agent detection, and reso
 - Pin frequently-used agents to the menu bar
 - Status dots and load/unload toggles for pinned agents
 - Always-accessible flame icon in the menu bar
-
-### Health Dashboard
-- Overview cards: total agents, running count, problems, crash loops
-- CPU and memory monitoring for running agents (via `ps`)
-- Crash loop detection (3+ crashes in the last hour)
-- Problem agents list with actionable details
-
-### Activity History
-- SQLite-backed event log tracking start/stop/crash/load/unload events
-- Per-agent timeline in the detail view
-- Global timeline in the Health Dashboard
-- Automatic state change detection on each refresh cycle
-
-### Notifications
-- macOS notifications when pinned agents crash or stop
-- Configurable: crash alerts, stop alerts, or both
-- Uses native `UserNotifications` framework
-
-### Import / Export
-- Export single agents or bulk export with manifest
-- Import plist files or Ignition export bundles
-- One-click backup of all user agents
 
 ## Requirements
 
@@ -117,9 +91,17 @@ open build/Build/Products/Debug/Ignition.app
 
 Building into `./build` means you always open the app you just built, not an older copy left in Xcode's shared DerivedData folder.
 
-The build has no script phases or package dependencies. Build settings live in both `project.yml` and the generated `Ignition.xcodeproj`, so review both when pulling changes.
+The build has no script phases, package dependencies or linked libraries. Build settings live in both `project.yml` and the generated `Ignition.xcodeproj`, so review both when pulling changes.
 
 Or open `Ignition.xcodeproj` in Xcode and press **Cmd+R**.
+
+## Testing
+
+```bash
+Tests/run.sh
+```
+
+This compiles the app's non-UI logic (launchctl output parsing, status rules, selection, plist parsing and quoting) together with `Tests/main.swift` and runs its checks.
 
 ## Architecture
 
@@ -128,27 +110,19 @@ Ignition/
 ├── IgnitionApp.swift              # App entry point, scene setup
 ├── Models/
 │   ├── LaunchAgent.swift          # Agent model, domain & status enums
-│   ├── PlistValue.swift           # Recursive typed plist representation
 │   └── AgentTemplate.swift        # Wizard templates & form data
 ├── Services/
 │   ├── LaunchDService.swift       # Core agent manager (launchctl wrapper)
 │   ├── LogTailService.swift       # kqueue-based file tailing
-│   ├── PlistWriteService.swift    # Plist validation & atomic writing
-│   ├── ActivityHistoryService.swift # SQLite event store
-│   ├── HealthMonitorService.swift # CPU/memory polling & crash detection
-│   ├── NotificationService.swift  # macOS notification delivery
-│   └── ImportExportService.swift  # Plist import/export/backup
+│   └── PlistWriteService.swift    # Plist parsing, validation, writing & admin commands
 └── Views/
     ├── ContentView.swift          # 3-column NavigationSplitView + sidebar
     ├── AgentListView.swift        # Agent list with bulk operations
     ├── AgentRowView.swift         # List row with status, tags, pin icon
-    ├── AgentDetailView.swift      # Full agent detail with all sections
+    ├── AgentDetailView.swift      # Agent detail, actions & XML plist editor
     ├── LogViewerView.swift        # Live log viewer UI
-    ├── PlistEditorView.swift      # Recursive plist key-value editor
     ├── CreateAgentView.swift      # 3-step creation wizard
-    ├── MenuBarView.swift          # Menu bar popover
-    ├── HealthDashboardView.swift  # Health overview + resource table
-    └── ActivityHistoryView.swift  # Event timeline
+    └── MenuBarView.swift          # Menu bar popover
 ```
 
 ## License
