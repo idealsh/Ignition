@@ -204,11 +204,12 @@ struct AgentDetailView: View {
             .toggleStyle(.switch)
             .disabled(busy != nil)
 
-            Button {
+            Button(role: running ? .destructive : nil) {
                 Task { await manager.perform(running ? .stop : .start, on: [agent]) }
             } label: {
                 Label(running ? "Stop" : "Run now", systemImage: running ? "stop.fill" : "play.fill")
             }
+            .foregroundStyle(running ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
             .disabled(!loaded || busy != nil)
 
             Button {

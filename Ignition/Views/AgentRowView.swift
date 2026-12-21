@@ -10,8 +10,6 @@ struct AgentRowView: View {
     var body: some View {
         let nickname = manager.nicknames[agent.id]
         HStack(spacing: 8) {
-            StateGlyph(state: agent.state)
-
             Image(systemName: agent.domain.icon)
                 .font(.caption)
                 .foregroundStyle(agent.domain.isSystem ? .tertiary : .secondary)
@@ -35,7 +33,10 @@ struct AgentRowView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 2) {
-                statusWord
+                HStack(spacing: 4) {
+                    statusWord
+                    StateGlyph(state: agent.state)
+                }
                 Text(agent.trigger)
                     .font(.caption)
                     .foregroundStyle(.secondary)
