@@ -66,6 +66,9 @@ struct AgentDetailView: View {
                 saveBar
             }
         }
+        // The column's minimum height is measured at a narrower width, where a note in the
+        // header wraps to more lines; past the window's height it pushed the save bar off screen.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .navigationTitle(manager.name(for: agent))
         // A save elsewhere or a refresh brings new contents: show them unless you're editing.
         .onChange(of: Self.formatPlist(agent.plistContents)) { _, newXML in
