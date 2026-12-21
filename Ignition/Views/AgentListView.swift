@@ -71,9 +71,6 @@ struct AgentListView: View {
             case .state(.notLoaded):
                 ContentUnavailableView("Everything is loaded", systemImage: AgentState.notLoaded.symbol,
                                        description: Text("Agents launchd doesn’t know about show up here."))
-            case .pinned:
-                ContentUnavailableView("Nothing in the menu bar", systemImage: "menubar.rectangle",
-                                       description: Text("Choose “Show in menu bar” from an agent’s ⋯ menu to control it from the menu bar."))
             case .domain(.userAgents):
                 ContentUnavailableView {
                     Label("No agents yet", systemImage: AgentDomain.userAgents.icon)
@@ -109,16 +106,12 @@ struct AgentContextMenu: View {
     }
 }
 
-/// Menu bar, Finder, editor and copy items, shared by the context menu and ⋯ menu.
+/// Finder, editor and copy items, shared by the context menu and ⋯ menu.
 struct AgentFileMenuItems: View {
     @EnvironmentObject var manager: LaunchAgentManager
     let agent: LaunchAgent
 
     var body: some View {
-        Button(manager.isPinned(agent) ? "Remove from menu bar" : "Show in menu bar") {
-            manager.togglePin(agent)
-        }
-        Divider()
         Button("Reveal in Finder") { manager.revealInFinder(agent) }
         Button("Open in text editor") { manager.openInEditor(agent) }
         Divider()

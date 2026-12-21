@@ -4,14 +4,13 @@ import AppKit
 
 /// What the sidebar shows in the list column.
 enum SidebarScope: Hashable {
-    case all, pinned
+    case all
     case state(AgentState)
     case domain(AgentDomain)
 
     var title: String {
         switch self {
         case .all: return "All agents"
-        case .pinned: return "In menu bar"
         case .state(let state): return state.title
         case .domain(let domain): return domain.title
         }
@@ -65,11 +64,6 @@ class LaunchAgentManager: ObservableObject {
         didSet { if scope != oldValue { selectedIDs.removeAll() } }
     }
     @Published var searchText = ""
-    @Published var pinnedLabels: Set<String> {
-        didSet {
-            UserDefaults.standard.set(Array(pinnedLabels), forKey: "pinnedAgentLabels")
-        }
-    }
     /// Names given in Ignition, by agent id. Never written to the plist.
     @Published var nicknames: [String: String] {
         didSet { UserDefaults.standard.set(nicknames, forKey: "agentNicknames") }
@@ -81,8 +75,6 @@ class LaunchAgentManager: ObservableObject {
     @Published var selectedIDs: Set<String> = []
 
     init() {
-        let saved = UserDefaults.standard.stringArray(forKey: "pinnedAgentLabels") ?? []
-        self.pinnedLabels = Set(saved)
         self.nicknames = UserDefaults.standard.dictionary(forKey: "agentNicknames") as? [String: String] ?? [:]
         startPeriodicRefresh()
     }
@@ -95,26 +87,6 @@ class LaunchAgentManager: ObservableObject {
     func rename(_ agent: LaunchAgent, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         nicknames[agent.id] = name.isEmpty || name == agent.label ? nil : name
-    }
-
-    var pinnedAgents: [LaunchAgent] {
-        agents.filter { pinnedLabels.contains($0.label) }.sorted { $0.label < $1.label }
-    }
-
-    var runningCount: Int {
-        agents.filter { $0.status == .running }.count
-    }
-
-    func togglePin(_ agent: LaunchAgent) {
-        if pinnedLabels.contains(agent.label) {
-            pinnedLabels.remove(agent.label)
-        } else {
-            pinnedLabels.insert(agent.label)
-        }
-    }
-
-    func isPinned(_ agent: LaunchAgent) -> Bool {
-        pinnedLabels.contains(agent.label)
     }
 
     private func startPeriodicRefresh() {
@@ -147,7 +119,6 @@ class LaunchAgentManager: ObservableObject {
         let mine = { self.agents.filter { !$0.domain.isSystem } }
         switch scope {
         case .all: return mine()
-        case .pinned: return mine().filter { pinnedLabels.contains($0.label) }
         case .state(let state): return mine().filter { $0.state == state }
         case .domain(let domain): return agents.filter { $0.domain == domain }
         }

@@ -11,7 +11,7 @@ Ignition is a free, open-source alternative to LaunchControl.
 
 ## Download
 
-**[Download Ignition v1.0.0](https://github.com/Acelogic/Ignition/releases/latest/download/Ignition-1.0.0.dmg)** — Open the DMG and drag Ignition to your Applications folder.
+**[Download Ignition v1.1.0](https://github.com/Acelogic/Ignition/releases/latest/download/Ignition-1.1.0.dmg)** — Open the DMG and drag Ignition to your Applications folder.
 
 To check the app's signature and Gatekeeper status before running it:
 
@@ -58,11 +58,6 @@ Full agent detail view with action buttons, configuration properties, live logs,
 - 5 templates: Run Script, Watch Folder, Run at Login, Scheduled Task, Blank
 - 3-step workflow: Template → Configure → Review XML → Create
 - Automatic plist validation and loading
-
-### Menu Bar Quick Access
-- Pin frequently-used agents to the menu bar
-- Status dots and load/unload toggles for pinned agents
-- Always-accessible flame icon in the menu bar
 
 ## Requirements
 
@@ -118,11 +113,10 @@ Ignition/
 └── Views/
     ├── ContentView.swift          # 3-column NavigationSplitView + sidebar
     ├── AgentListView.swift        # Agent list with bulk operations
-    ├── AgentRowView.swift         # List row with status, tags, pin icon
+    ├── AgentRowView.swift         # List row with status and tags
     ├── AgentDetailView.swift      # Agent detail, actions & XML plist editor
     ├── LogViewerView.swift        # Live log viewer UI
-    ├── CreateAgentView.swift      # 3-step creation wizard
-    └── MenuBarView.swift          # Menu bar popover
+    └── CreateAgentView.swift      # 3-step creation wizard
 ```
 
 ## License

@@ -78,7 +78,6 @@ struct SidebarView: View {
     var body: some View {
         List(selection: selection) {
             row(.all, icon: "list.bullet")
-            row(.pinned, icon: "menubar.rectangle")
 
             Section("Locations") {
                 ForEach([AgentDomain.userAgents, .globalAgents, .globalDaemons]) { domain in

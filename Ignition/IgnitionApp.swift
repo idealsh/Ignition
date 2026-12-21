@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct IgnitionApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @StateObject private var agentManager = LaunchAgentManager()
 
     var body: some Scene {
@@ -12,13 +13,10 @@ struct IgnitionApp: App {
         }
         .windowStyle(.automatic)
         .defaultSize(width: 1280, height: 750)
-
-        MenuBarExtra {
-            MenuBarView()
-                .environmentObject(agentManager)
-        } label: {
-            Image(systemName: "flame")
-        }
-        .menuBarExtraStyle(.window)
     }
+}
+
+/// No menu bar item, so nothing should keep running once the window is gone.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
