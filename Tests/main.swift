@@ -104,7 +104,8 @@ func agent(_ label: String, in domain: AgentDomain, exit: Int? = nil) -> LaunchA
     expect(plist(["MachServices": ["x": true]]).trigger == "On demand", "on demand")
     expect(plist([:]).trigger == "Manual", "manual")
     expect(plist(["Program": "/Applications/Foo Bar.app/Contents/MacOS/foo"]).context == "Foo Bar", "app name")
-    expect(plist(["ProgramArguments": ["/usr/bin/rsync", "-a", "my dir"]]).commandLine == "/usr/bin/rsync -a \"my dir\"", "command line: \(plist(["ProgramArguments": ["/usr/bin/rsync", "-a", "my dir"]]).commandLine)")
+    expect(plist(["ProgramArguments": ["/usr/bin/rsync", "-a", "my dir"]]).arguments == ["-a", "my dir"], "arguments drop argv[0]")
+    expect(plist(["Program": "/bin/date"]).arguments.isEmpty, "no arguments")
 
     // Arguments field: quoting round-trips.
     let args = ["-c", "echo 'hi'", "a b", "plain", "both ' and \" and \\ here", "line1\nline2", ""]

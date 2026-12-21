@@ -119,7 +119,7 @@ struct SidebarView: View {
         case .running: "play.circle"
         case .failed: "exclamationmark.triangle"
         case .idle: "clock"
-        case .notLoaded: "minus.circle"
+        case .notLoaded: "slash.circle"
         }
     }
 

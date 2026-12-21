@@ -240,7 +240,11 @@ struct AgentDetailView: View {
                 Label("More", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)
             }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
+            .foregroundStyle(.secondary)
+            .font(.title3)
             .fixedSize()
             .help("More actions")
         }
@@ -318,14 +322,9 @@ struct AgentDetailView: View {
             }
 
             Section {
-                // Commands can be long scripts: read them left to right, under the label.
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Runs")
-                    Text(agent.commandLine)
-                        .monospaced()
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                stackedRow("Program", lines: [agent.program ?? "None"])
+                if !agent.arguments.isEmpty {
+                    stackedRow("Arguments", lines: agent.arguments)
                 }
                 LabeledContent("When", value: agent.schedule)
                 LabeledContent("Process") {
@@ -337,21 +336,19 @@ struct AgentDetailView: View {
                         Text("Not running")
                     }
                 }
-                LabeledContent("Output") {
-                    let paths = [agent.standardOutPath, agent.standardErrorPath == agent.standardOutPath ? nil : agent.standardErrorPath]
-                        .compactMap { $0 }
-                    if paths.isEmpty {
+                let outputPaths = [agent.standardOutPath, agent.standardErrorPath == agent.standardOutPath ? nil : agent.standardErrorPath]
+                    .compactMap { $0 }
+                if outputPaths.isEmpty {
+                    LabeledContent("Output") {
                         HStack {
                             Text("Not saved")
                             if !readOnly { Button("Add log files", action: addLogFiles) }
                         }
-                    } else {
-                        Text(paths.map(LaunchAgent.tilde).joined(separator: "\n")).monospaced().textSelection(.enabled)
                     }
+                } else {
+                    stackedRow("Output", lines: outputPaths.map(LaunchAgent.tilde))
                 }
-                LabeledContent("File") {
-                    Text(LaunchAgent.tilde(agent.plistPath)).monospaced().textSelection(.enabled)
-                }
+                stackedRow("File", lines: [LaunchAgent.tilde(agent.plistPath)])
             } footer: {
                 if readOnly {
                     Text("Installed by macOS. Its file is read-only, and stopping it can break parts of macOS.")
@@ -361,6 +358,20 @@ struct AgentDetailView: View {
         .formStyle(.grouped)
         // Inside a TabView: let the tab box draw the background, not the form.
         .scrollContentBackground(.hidden)
+    }
+
+    /// Paths and arguments can be long: one per line, read left to right under the label.
+    private func stackedRow(_ label: String, lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .monospaced()
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private func addLogFiles() {

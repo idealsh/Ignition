@@ -134,7 +134,7 @@ enum AgentState: CaseIterable, Hashable {
         case .running: return "circle.fill"
         case .failed: return "exclamationmark.triangle.fill"
         case .idle: return "clock"
-        case .notLoaded: return "minus.circle"
+        case .notLoaded: return "slash.circle"
         }
     }
 
@@ -237,12 +237,8 @@ struct LaunchAgent: Identifiable, Hashable {
         return parts.last.map(String.init) ?? program
     }
 
-    /// The command as you would type it in a shell.
-    var commandLine: String {
-        guard let program else { return "" }
-        // ProgramArguments[0] is argv[0], which is the program itself.
-        return ([program] + (programArguments ?? []).dropFirst()).map(AgentFormData.quote).joined(separator: " ")
-    }
+    /// What the program is given. ProgramArguments[0] is argv[0], the program itself.
+    var arguments: [String] { Array((programArguments ?? []).dropFirst()) }
 
     /// Every trigger in words, e.g. "At login · Every 1 h".
     var schedule: String { triggers.map(\.long).joined(separator: " · ") }
