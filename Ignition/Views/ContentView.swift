@@ -67,7 +67,7 @@ struct SidebarView: View {
     @EnvironmentObject var manager: LaunchAgentManager
     @AppStorage("showSystemJobs") private var showSystem = false
 
-    /// The highlighted row; none while searching or while a status tile is picked.
+    /// The highlighted row; none while searching.
     private var selection: Binding<SidebarScope?> {
         Binding(
             get: { manager.searchText.isEmpty ? manager.scope : nil },
@@ -77,18 +77,8 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: selection) {
-            Section("Overview") {
-                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                    GridRow { tile(.running); tile(.failed) }
-                    GridRow { tile(.idle); tile(.notLoaded) }
-                }
-                .padding(.bottom, 4)
-                // No row insets: the tiles span the same width as a selected row.
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-
-                row(.all, icon: "list.bullet")
-                row(.pinned, icon: "menubar.rectangle")
-            }
+            row(.all, icon: "list.bullet")
+            row(.pinned, icon: "menubar.rectangle")
 
             Section("Locations") {
                 ForEach([AgentDomain.userAgents, .globalAgents, .globalDaemons]) { domain in
@@ -96,9 +86,15 @@ struct SidebarView: View {
                 }
             }
 
-            Section("System", isExpanded: $showSystem) {
+            Section("System locations", isExpanded: $showSystem) {
                 ForEach([AgentDomain.systemAgents, .systemDaemons]) { domain in
                     row(.domain(domain), icon: domain.icon)
+                }
+            }
+
+            Section("Status") {
+                ForEach([AgentState.running, .failed, .idle, .notLoaded], id: \.self) { state in
+                    row(.state(state), icon: Self.statusIcon(state))
                 }
             }
         }
@@ -117,6 +113,16 @@ struct SidebarView: View {
         }
     }
 
+    /// Outlined, so they sit with the other sidebar icons; list rows keep the filled state glyphs.
+    private static func statusIcon(_ state: AgentState) -> String {
+        switch state {
+        case .running: "play.circle"
+        case .failed: "exclamationmark.triangle"
+        case .idle: "clock"
+        case .notLoaded: "minus.circle"
+        }
+    }
+
     private func pick(_ scope: SidebarScope) {
         manager.searchText = ""
         manager.scope = scope
@@ -127,44 +133,5 @@ struct SidebarView: View {
         Label(scope.title, systemImage: icon)
             .badge(manager.agents(in: scope).count)
             .tag(scope)
-    }
-
-    private func tile(_ state: AgentState) -> some View {
-        let count = manager.agents(in: .state(state)).count
-        let isOn = manager.searchText.isEmpty && manager.scope == .state(state)
-        return Button {
-            pick(.state(state))
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(count)")
-                    .font(.title2.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(state.color))
-                Text(state.title)
-                    .font(.caption)
-                    .foregroundStyle(isOn ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            // The same look as a selected sidebar row: accent fill, white text.
-            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary),
-                        in: RoundedRectangle(cornerRadius: 8))
-            .overlay(alignment: .topTrailing) {
-                // A badge on the Failed card, so failures stand out without a different look.
-                if state == .failed && count > 0 {
-                    Circle()
-                        .fill(.red)
-                        .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
-                        .frame(width: 10, height: 10)
-                        .offset(x: 3, y: -3)
-                        .accessibilityHidden(true)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(state.title), \(count)")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
