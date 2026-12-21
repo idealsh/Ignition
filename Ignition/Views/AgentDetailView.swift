@@ -220,7 +220,9 @@ struct AgentDetailView: View {
             .help("Unload and load it again, so launchd rereads its plist")
 
             if agent.domain.isDaemon {
+                // The title stays for VoiceOver; the hover text explains the padlock.
                 Label("Authentication required", systemImage: "lock.fill")
+                    .labelStyle(.iconOnly)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .help("Authentication is required to control it")
