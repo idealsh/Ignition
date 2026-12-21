@@ -327,7 +327,8 @@ struct AgentDetailView: View {
             Section {
                 stackedRow("Program", lines: [agent.program ?? "None"])
                 if !agent.arguments.isEmpty {
-                    stackedRow("Arguments", lines: agent.arguments)
+                    // Quoted like the Settings field, so an argument with spaces stays one argument.
+                    stackedRow("Arguments", lines: [agent.arguments.map(AgentFormData.quote).joined(separator: " ")])
                 }
                 LabeledContent("When", value: agent.schedule)
                 LabeledContent("Process") {
