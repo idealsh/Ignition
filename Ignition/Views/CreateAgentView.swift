@@ -154,6 +154,17 @@ struct CreateAgentView: View {
                 Toggle("Run at Load", isOn: $formData.runAtLoad)
                 Toggle("Keep Alive", isOn: $formData.keepAlive)
 
+                if let hour = formData.calendarHour {
+                    Stepper("Hour: \(hour)", value: Binding(
+                        get: { hour },
+                        set: { formData.calendarHour = $0 }
+                    ), in: 0...23)
+                    Stepper("Minute: \(formData.calendarMinute ?? 0)", value: Binding(
+                        get: { formData.calendarMinute ?? 0 },
+                        set: { formData.calendarMinute = $0 }
+                    ), in: 0...59)
+                }
+
                 HStack {
                     Text("Start Interval (seconds)")
                     Spacer()

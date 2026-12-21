@@ -56,6 +56,10 @@ struct AgentRowView: View {
                     if agent.startInterval != nil {
                         TagView(text: "Interval", color: .teal)
                     }
+
+                    if let code = agent.failedExitStatus {
+                        TagView(text: "Exit \(code)", color: .red)
+                    }
                 }
             }
 
@@ -94,15 +98,7 @@ struct AgentRowView: View {
         }
     }
 
-    private var statusColor: Color {
-        switch agent.status {
-        case .running: return .green
-        case .loaded: return .blue
-        case .unloaded: return .gray
-        case .error: return .red
-        case .unknown: return .orange
-        }
-    }
+    private var statusColor: Color { agent.status.color }
 
     private func shortenPath(_ path: String) -> String {
         let home = NSHomeDirectory()

@@ -12,8 +12,6 @@ targets:
     platform: macOS
     sources:
       - Ignition
-    dependencies:
-      - sdk: libsqlite3.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.acelogic.ignition
@@ -27,5 +25,9 @@ targets:
         ENABLE_HARDENED_RUNTIME: true
         CODE_SIGN_STYLE: Automatic
         SWIFT_STRICT_CONCURRENCY: complete
+      configs:
+        # Dev builds get their own ID, so they never collide with an installed release.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.acelogic.ignition.dev
     info:
       path: Ignition/Info.plist

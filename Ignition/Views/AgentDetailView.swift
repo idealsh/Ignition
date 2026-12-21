@@ -2,22 +2,25 @@ import SwiftUI
 
 struct AgentDetailView: View {
     @EnvironmentObject var manager: LaunchAgentManager
-    @EnvironmentObject var historyService: ActivityHistoryService
-    @EnvironmentObject var healthMonitor: HealthMonitorService
     private let selected: LaunchAgent
     private var agent: LaunchAgent { manager.current(selected) }
     @State private var showingRawPlist = false
     @State private var showingLogs = true
-    @State private var showingHistory = false
-    @State private var plistValue: PlistValue
-    @State private var isDirty = false
+    /// The plist as XML text: editing text keeps every value's exact type.
+    @State private var savedXML: String
+    @State private var plistXML: String
+    @State private var isSaving = false
     @State private var saveError: String?
     @State private var showSaveSuccess = false
 
     init(agent: LaunchAgent) {
         self.selected = agent
-        self._plistValue = State(initialValue: PlistValue(fromAny: agent.plistContents))
+        let xml = Self.formatPlist(agent.plistContents)
+        self._savedXML = State(initialValue: xml)
+        self._plistXML = State(initialValue: xml)
     }
+
+    private var isDirty: Bool { plistXML != savedXML }
 
     var body: some View {
         ScrollView {
@@ -43,10 +46,6 @@ struct AgentDetailView: View {
                 }
 
                 Divider()
-
-                // Activity history section
-                historySection
-                    .padding(24)
 
                 Divider()
 
@@ -207,11 +206,6 @@ struct AgentDetailView: View {
                         icon: "flag.fill"
                     )
                 }
-                // Resource stats for running agents
-                if let pid = agent.pid, let stats = healthMonitor.statsForPID(pid) {
-                    PropertyChip(title: "CPU", value: String(format: "%.1f%%", stats.cpuPercent), icon: "gauge.with.dots.needle.67percent")
-                    PropertyChip(title: "Memory", value: String(format: "%.1f MB", stats.memoryMB), icon: "memorychip")
-                }
             }
 
             if let interval = agent.startInterval {
@@ -269,32 +263,6 @@ struct AgentDetailView: View {
         }
     }
 
-    // MARK: - Activity History
-
-    private var historySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showingHistory.toggle()
-                }
-            } label: {
-                HStack {
-                    Image(systemName: showingHistory ? "chevron.down" : "chevron.right")
-                        .font(.caption)
-                    Text("Activity History")
-                        .font(.headline)
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if showingHistory {
-                ActivityHistoryView(agentLabel: agent.label)
-            }
-        }
-    }
-
     // MARK: - Plist Editor
 
     private var isReadOnly: Bool {
@@ -330,13 +298,14 @@ struct AgentDetailView: View {
 
                 if showingRawPlist && isDirty && !isReadOnly {
                     Button {
-                        savePlist()
+                        Task { await savePlist() }
                     } label: {
                         Label("Save", systemImage: "square.and.arrow.down")
                             .font(.system(.caption, weight: .semibold))
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .disabled(isSaving)
                 }
 
                 if showSaveSuccess {
@@ -354,27 +323,38 @@ struct AgentDetailView: View {
             }
 
             if showingRawPlist {
-                PlistEditorView(plistValue: $plistValue, isReadOnly: isReadOnly)
-                    .onChange(of: plistValue) {
-                        isDirty = true
-                    }
+                TextEditor(text: $plistXML)
+                    .font(.system(size: 11, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(minHeight: 260, maxHeight: 480)
+                    .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 8))
+                    .disabled(isReadOnly)
             }
         }
     }
 
-    private func savePlist() {
-        let dict = plistValue.toAny() as? [String: Any] ?? [:]
+    private func savePlist() async {
         let requiresAdmin = agent.domain == .globalAgents || agent.domain == .globalDaemons
+        let xml = plistXML
+        isSaving = true
+        defer { isSaving = false }
 
         do {
-            try PlistWriteService.write(dict, to: agent.plistPath, requiresAdmin: requiresAdmin)
-            isDirty = false
+            let dict = try PlistWriteService.parse(xml)
+            try await PlistWriteService.write(dict, to: agent.plistPath, requiresAdmin: requiresAdmin)
+            savedXML = xml
             saveError = nil
             withAnimation { showSaveSuccess = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 withAnimation { showSaveSuccess = false }
             }
-            Task { await manager.reloadPlistContents(for: agent) }
+            await manager.reloadPlistContents(for: agent)
+            // launchd keeps the old settings until the job is loaded again.
+            if agent.status != .unloaded {
+                await manager.reloadAgent(agent)
+            }
         } catch {
             saveError = error.localizedDescription
         }
@@ -383,15 +363,7 @@ struct AgentDetailView: View {
     // MARK: - Helpers
 
     private var statusGradient: LinearGradient {
-        let color: Color = {
-            switch agent.status {
-            case .running: return .green
-            case .loaded: return .blue
-            case .unloaded: return .gray
-            case .error: return .red
-            case .unknown: return .orange
-            }
-        }()
+        let color = agent.status.color
         return LinearGradient(
             colors: [color, color.opacity(0.7)],
             startPoint: .topLeading,
@@ -405,7 +377,7 @@ struct AgentDetailView: View {
         return "\(seconds / 3600)h \((seconds % 3600) / 60)m"
     }
 
-    private func formatPlist(_ dict: [String: Any]) -> String {
+    private static func formatPlist(_ dict: [String: Any]) -> String {
         guard let data = try? PropertyListSerialization.data(
             fromPropertyList: dict,
             format: .xml,
@@ -435,15 +407,7 @@ struct StatusBadge: View {
         .background(color.opacity(0.12), in: Capsule())
     }
 
-    private var color: Color {
-        switch status {
-        case .running: return .green
-        case .loaded: return .blue
-        case .unloaded: return .gray
-        case .error: return .red
-        case .unknown: return .orange
-        }
-    }
+    private var color: Color { status.color }
 }
 
 struct ActionButton: View {

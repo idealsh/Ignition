@@ -7,7 +7,10 @@ class LaunchAgentManager: ObservableObject {
     @Published var agents: [LaunchAgent] = []
     @Published var isLoading = false
     @Published var errorMessage: String?
-    @Published var selectedDomain: AgentDomain? = .userAgents
+    @Published var selectedDomain: AgentDomain? = .userAgents {
+        // Bulk actions must only touch agents the user can see.
+        didSet { selectedIDs.removeAll() }
+    }
     @Published var searchText = ""
     @Published var pinnedLabels: Set<String> {
         didSet {
@@ -17,13 +20,8 @@ class LaunchAgentManager: ObservableObject {
 
     private var refreshTimer: Timer?
 
-    // External services wired up from app level
-    var historyService: ActivityHistoryService?
-    var notificationService: NotificationService?
-    var healthMonitor: HealthMonitorService?
-
-    // Bulk selection
-    @Published var selectedLabels: Set<String> = []
+    // Bulk selection, by id: the same label can exist in several domains.
+    @Published var selectedIDs: Set<String> = []
 
     init() {
         let saved = UserDefaults.standard.stringArray(forKey: "pinnedAgentLabels") ?? []
@@ -97,66 +95,35 @@ class LaunchAgentManager: ObservableObject {
 
     func refreshStatus() async {
         let runningServices = await fetchRunningServices()
-
         for i in agents.indices {
-            let label = agents[i].label
-            if let info = runningServices.info(label, in: agents[i].domain) {
-                agents[i].pid = info.pid
-                agents[i].lastExitStatus = info.exitStatus
-                if let pid = info.pid, pid > 0 {
-                    agents[i].status = .running
-                } else {
-                    agents[i].status = .loaded
-                }
-            } else {
-                agents[i].status = .unloaded
-                agents[i].pid = nil
-            }
-        }
-
-        // Detect state changes and record history
-        historyService?.detectChanges(agents: agents)
-
-        // Forward crash/stop events to notifications
-        if let notif = notificationService, let history = historyService {
-            for event in history.recentEvents.prefix(5) {
-                // Only handle very recent events (last 15 seconds)
-                if Date().timeIntervalSince(event.timestamp) < 15 {
-                    notif.handleEvent(event, pinnedLabels: pinnedLabels)
-                }
-            }
-        }
-
-        // Update crash loop detection
-        if let history = historyService {
-            healthMonitor?.updateCrashLoops(from: history)
+            Self.apply(runningServices.info(agents[i].label, in: agents[i].domain), to: &agents[i])
         }
     }
 
     // MARK: - Bulk Operations
 
     func isSelected(_ agent: LaunchAgent) -> Bool {
-        selectedLabels.contains(agent.label)
+        selectedIDs.contains(agent.id)
     }
 
     func toggleSelection(_ agent: LaunchAgent) {
-        if selectedLabels.contains(agent.label) {
-            selectedLabels.remove(agent.label)
+        if selectedIDs.contains(agent.id) {
+            selectedIDs.remove(agent.id)
         } else {
-            selectedLabels.insert(agent.label)
+            selectedIDs.insert(agent.id)
         }
     }
 
     func selectAll() {
-        selectedLabels = Set(filteredAgents.map(\.label))
+        selectedIDs = Set(filteredAgents.map(\.id))
     }
 
     func deselectAll() {
-        selectedLabels.removeAll()
+        selectedIDs.removeAll()
     }
 
     var selectedAgents: [LaunchAgent] {
-        agents.filter { selectedLabels.contains($0.label) }
+        agents.filter { selectedIDs.contains($0.id) }
     }
 
     func bulkLoad() async {
@@ -192,7 +159,8 @@ class LaunchAgentManager: ObservableObject {
 
     @discardableResult
     func loadAgent(_ agent: LaunchAgent) async -> Bool {
-        let result = await control(agent, ["load", agent.plistPath])
+        // bootstrap/bootout, not load/unload: those exit 0 even when they fail.
+        let result = await control(agent, "Load", ["bootstrap", agent.domain.launchdTarget, agent.plistPath])
         if result.success {
             await refreshStatus()
         }
@@ -201,7 +169,7 @@ class LaunchAgentManager: ObservableObject {
 
     @discardableResult
     func unloadAgent(_ agent: LaunchAgent) async -> Bool {
-        let result = await control(agent, ["unload", agent.plistPath])
+        let result = await control(agent, "Unload", ["bootout", agent.domain.launchdTarget, agent.plistPath])
         if result.success {
             await refreshStatus()
         }
@@ -210,7 +178,7 @@ class LaunchAgentManager: ObservableObject {
 
     @discardableResult
     func startAgent(_ agent: LaunchAgent) async -> Bool {
-        let result = await control(agent, ["start", agent.label])
+        let result = await control(agent, "Start", ["start", agent.label])
         if result.success {
             try? await Task.sleep(for: .milliseconds(500))
             await refreshStatus()
@@ -220,7 +188,7 @@ class LaunchAgentManager: ObservableObject {
 
     @discardableResult
     func stopAgent(_ agent: LaunchAgent) async -> Bool {
-        let result = await control(agent, ["stop", agent.label])
+        let result = await control(agent, "Stop", ["stop", agent.label])
         if result.success {
             try? await Task.sleep(for: .milliseconds(500))
             await refreshStatus()
@@ -230,38 +198,30 @@ class LaunchAgentManager: ObservableObject {
 
     /// Run launchctl for an agent: as root for daemons, as the user otherwise.
     /// A failure is surfaced through `errorMessage`.
-    private func control(_ agent: LaunchAgent, _ arguments: [String]) async -> LaunchctlResult {
+    private func control(_ agent: LaunchAgent, _ action: String, _ arguments: [String]) async -> LaunchctlResult {
         let result = agent.domain.isDaemon
             ? await runLaunchctlAsRoot(arguments)
             : await runLaunchctl(arguments)
         if !result.success, !result.error.isEmpty {
-            errorMessage = "\(arguments[0].capitalized) \(agent.label) failed: \(result.error)"
+            errorMessage = "\(action) \(agent.label) failed: \(result.error)"
         }
         return result
     }
 
     /// Run launchctl as root through the macOS admin prompt. macOS remembers
     /// the password for a few minutes, so bulk actions prompt once.
-    /// Runs off the main thread so the UI keeps drawing while the prompt is open.
     private func runLaunchctlAsRoot(_ arguments: [String]) async -> LaunchctlResult {
         let command = (["/bin/launchctl"] + arguments)
             .map(PlistWriteService.shellQuoted)
             .joined(separator: " ")
-        let script = "do shell script \(PlistWriteService.appleScriptQuoted(command)) with administrator privileges"
-
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                var errorInfo: NSDictionary?
-                let output = NSAppleScript(source: script)?.executeAndReturnError(&errorInfo)
-                if let errorInfo {
-                    // -128: the user cancelled the password prompt, nothing to report.
-                    let cancelled = errorInfo[NSAppleScript.errorNumber] as? Int == -128
-                    let message = errorInfo[NSAppleScript.errorMessage] as? String ?? "Admin command failed"
-                    continuation.resume(returning: LaunchctlResult(success: false, output: "", error: cancelled ? "" : message))
-                } else {
-                    continuation.resume(returning: LaunchctlResult(success: true, output: output?.stringValue ?? "", error: ""))
-                }
-            }
+        do {
+            let output = try await PlistWriteService.runAsRoot(command)
+            return LaunchctlResult(success: true, output: output, error: "")
+        } catch is CancellationError {
+            // The user cancelled the password prompt, nothing to report.
+            return LaunchctlResult(success: false, output: "", error: "")
+        } catch {
+            return LaunchctlResult(success: false, output: "", error: error.localizedDescription)
         }
     }
 
@@ -282,12 +242,11 @@ class LaunchAgentManager: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
+    /// Hand a loaded job's saved plist to launchd again, so an edit takes effect.
     func reloadAgent(_ agent: LaunchAgent) async {
-        _ = await runLaunchctl(["unload", agent.plistPath])
-        try? await Task.sleep(for: .milliseconds(500))
-        _ = await runLaunchctl(["load", agent.plistPath])
-        try? await Task.sleep(for: .milliseconds(500))
-        await refreshStatus()
+        if await unloadAgent(agent) {
+            await loadAgent(agent)
+        }
     }
 
     func reloadPlistContents(for agent: LaunchAgent) async {
@@ -302,7 +261,7 @@ class LaunchAgentManager: ObservableObject {
 
     func createAgent(from formData: AgentFormData, andLoad: Bool) async throws {
         let dict = formData.toPlistDictionary()
-        try PlistWriteService.create(dict)
+        try await PlistWriteService.create(dict)
         await loadAllAgents()
         if andLoad {
             if let agent = agents.first(where: { $0.label == formData.label }) {
@@ -313,9 +272,16 @@ class LaunchAgentManager: ObservableObject {
 
     // MARK: - Private
 
-    private struct ServiceInfo {
+    struct ServiceInfo: Equatable {
         let pid: Int?
         let exitStatus: Int?
+    }
+
+    /// The one place launchctl's view of a job becomes the agent's status.
+    static func apply(_ info: ServiceInfo?, to agent: inout LaunchAgent) {
+        agent.pid = info?.pid
+        agent.lastExitStatus = info?.exitStatus
+        agent.status = info == nil ? .unloaded : (info?.pid != nil ? .running : .loaded)
     }
 
     /// Loaded services in the user's domain and in the system domain (daemons).
@@ -332,15 +298,22 @@ class LaunchAgentManager: ObservableObject {
         Services(user: await fetchUserServices(), system: await fetchSystemServices())
     }
 
-    /// `launchctl print system` is readable without root. Its services block
-    /// has one "pid  last-exit  label" row per loaded daemon; pid 0 = not running.
     private func fetchSystemServices() async -> [String: ServiceInfo] {
         let result = await runLaunchctl(["print", "system"])
-        guard result.success else { return [:] }
+        return result.success ? Self.parseSystemServices(result.output) : [:]
+    }
 
+    private func fetchUserServices() async -> [String: ServiceInfo] {
+        let result = await runLaunchctl(["list"])
+        return result.success ? Self.parseUserServices(result.output) : [:]
+    }
+
+    /// `launchctl print system` is readable without root. Its services block
+    /// has one "pid  last-exit  label" row per loaded daemon; pid 0 = not running.
+    static func parseSystemServices(_ output: String) -> [String: ServiceInfo] {
         var services: [String: ServiceInfo] = [:]
         var inServices = false
-        for line in result.output.split(separator: "\n") {
+        for line in output.split(separator: "\n") {
             let row = line.trimmingCharacters(in: .whitespaces)
             if row == "services = {" { inServices = true; continue }
             guard inServices else { continue }
@@ -353,27 +326,18 @@ class LaunchAgentManager: ObservableObject {
         return services
     }
 
-    private func fetchUserServices() async -> [String: ServiceInfo] {
-        let result = await runLaunchctl(["list"])
-        guard result.success else { return [:] }
-
+    /// `launchctl list`: a header, then "pid<TAB>status<TAB>label"; "-" = none.
+    static func parseUserServices(_ output: String) -> [String: ServiceInfo] {
         var services: [String: ServiceInfo] = [:]
-        let lines = result.output.split(separator: "\n").dropFirst() // skip header
-
-        for line in lines {
+        for line in output.split(separator: "\n").dropFirst() {
             let cols = line.split(separator: "\t", maxSplits: 2)
             guard cols.count == 3 else { continue }
 
-            let pidStr = String(cols[0]).trimmingCharacters(in: .whitespaces)
-            let exitStr = String(cols[1]).trimmingCharacters(in: .whitespaces)
-            let label = String(cols[2]).trimmingCharacters(in: .whitespaces)
-
-            let pid = pidStr == "-" ? nil : Int(pidStr)
-            let exitStatus = exitStr == "-" ? nil : Int(exitStr)
-
+            let pid = Int(cols[0].trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+            let exitStatus = Int(cols[1].trimmingCharacters(in: .whitespaces))
+            let label = cols[2].trimmingCharacters(in: .whitespaces)
             services[label] = ServiceInfo(pid: pid, exitStatus: exitStatus)
         }
-
         return services
     }
 
@@ -392,34 +356,17 @@ class LaunchAgentManager: ObservableObject {
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                   let label = plist["Label"] as? String else { continue }
 
-            var status: AgentStatus = .unloaded
-            var pid: Int?
-            var exitStatus: Int?
-
-            if let info = runningServices.info(label, in: domain) {
-                pid = info.pid
-                exitStatus = info.exitStatus
-                if let p = info.pid, p > 0 {
-                    status = .running
-                } else {
-                    status = .loaded
-                }
-            }
-
-            if plist["Disabled"] as? Bool == true {
-                status = .unloaded
-            }
-
-            let agent = LaunchAgent(
+            var agent = LaunchAgent(
                 id: "\(domain.rawValue):\(label)",
                 label: label,
                 domain: domain,
                 plistPath: fullPath,
-                status: status,
-                pid: pid,
-                lastExitStatus: exitStatus,
+                status: .unloaded,
+                pid: nil,
+                lastExitStatus: nil,
                 plistContents: plist
             )
+            Self.apply(runningServices.info(label, in: domain), to: &agent)
             agents.append(agent)
         }
 

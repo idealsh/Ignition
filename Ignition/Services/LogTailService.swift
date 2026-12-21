@@ -33,7 +33,8 @@ class LogTailService: ObservableObject {
         if let path = stdoutPath {
             startTailingFile(path: path, isError: false)
         }
-        if let path = stderrPath {
+        // Agents often send both streams to one file: tail it once.
+        if let path = stderrPath, path != stdoutPath {
             startTailingFile(path: path, isError: true)
         }
 
@@ -80,16 +81,16 @@ class LogTailService: ObservableObject {
         handle.seek(toFileOffset: seekOffset)
 
         // Read initial content
-        let initialData = handle.readDataToEndOfFile()
-        if let text = String(data: initialData, encoding: .utf8) {
-            var initialLines = text.components(separatedBy: .newlines)
-            // If we seeked past the start, drop partial first line
-            if seekOffset > 0 {
-                initialLines = Array(initialLines.dropFirst())
-            }
-            for line in initialLines where !line.isEmpty {
-                appendLine(line, isError: isError)
-            }
+        // Lossy decoding: a chunk cut inside a multi-byte character would
+        // otherwise fail strict UTF-8 decoding and be dropped whole.
+        let text = String(decoding: handle.readDataToEndOfFile(), as: UTF8.self)
+        var initialLines = text.components(separatedBy: .newlines)
+        // If we seeked past the start, drop partial first line
+        if seekOffset > 0 {
+            initialLines = Array(initialLines.dropFirst())
+        }
+        for line in initialLines where !line.isEmpty {
+            appendLine(line, isError: isError)
         }
 
         // Set up kqueue monitoring
@@ -114,13 +115,11 @@ class LogTailService: ObservableObject {
                 return
             }
 
-            let newData = handle.readDataToEndOfFile()
-            if let text = String(data: newData, encoding: .utf8) {
-                let newLines = text.components(separatedBy: .newlines)
-                Task { @MainActor [weak self] in
-                    for line in newLines where !line.isEmpty {
-                        self?.appendLine(line, isError: isError)
-                    }
+            let newLines = String(decoding: handle.readDataToEndOfFile(), as: UTF8.self)
+                .components(separatedBy: .newlines)
+            Task { @MainActor [weak self] in
+                for line in newLines where !line.isEmpty {
+                    self?.appendLine(line, isError: isError)
                 }
             }
         }

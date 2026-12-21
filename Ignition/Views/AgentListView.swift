@@ -4,7 +4,6 @@ import AppKit
 struct AgentListView: View {
     @EnvironmentObject var manager: LaunchAgentManager
     @Binding var selectedAgent: LaunchAgent?
-    @State private var showingCreateSheet = false
     @State private var bulkMode = false
 
     var body: some View {
@@ -77,10 +76,6 @@ struct AgentListView: View {
                 StatusSummary()
             }
         }
-        .sheet(isPresented: $showingCreateSheet) {
-            CreateAgentView()
-                .environmentObject(manager)
-        }
     }
 }
 
@@ -90,7 +85,7 @@ struct BulkOperationsBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("\(manager.selectedLabels.count) selected")
+            Text("\(manager.selectedIDs.count) selected")
                 .font(.system(.caption, weight: .semibold))
                 .foregroundStyle(.secondary)
 
@@ -132,7 +127,7 @@ struct BulkOperationsBar: View {
                 .font(.system(.caption, weight: .medium))
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(manager.selectedLabels.isEmpty)
+                .disabled(manager.selectedIDs.isEmpty)
             }
         }
         .padding(.horizontal, 12)
@@ -226,10 +221,6 @@ struct AgentContextMenu: View {
 
         Button("Open Plist") {
             manager.openInEditor(agent)
-        }
-
-        Button("Export Plist...") {
-            ImportExportService.exportSingleAgent(agent)
         }
 
         Divider()

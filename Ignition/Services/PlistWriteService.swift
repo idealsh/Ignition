@@ -22,8 +22,23 @@ struct PlistWriteService {
         }
     }
 
+    /// Parse plist text from the editor. Keeps every value's type, so an
+    /// integer 0 or 1 stays an integer.
+    static func parse(_ text: String) throws -> [String: Any] {
+        let object: Any
+        do {
+            object = try PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil)
+        } catch {
+            throw PlistWriteError(message: "Not a valid plist: \((error as NSError).userInfo[NSDebugDescriptionErrorKey] ?? error.localizedDescription)")
+        }
+        guard let dict = object as? [String: Any] else {
+            throw PlistWriteError(message: "The plist must be a dictionary at the top level.")
+        }
+        return dict
+    }
+
     /// Write plist to disk. Creates backup of existing file. Uses admin prompt for non-user domains.
-    static func write(_ dict: [String: Any], to path: String, requiresAdmin: Bool) throws {
+    static func write(_ dict: [String: Any], to path: String, requiresAdmin: Bool) async throws {
         try validate(dict)
 
         let data = try PropertyListSerialization.data(
@@ -35,7 +50,7 @@ struct PlistWriteService {
         let fm = FileManager.default
 
         if requiresAdmin {
-            try writeWithAdmin(data: data, to: path)
+            try await writeWithAdmin(data: data, to: path)
         } else {
             // Backup existing file
             if fm.fileExists(atPath: path) {
@@ -60,7 +75,7 @@ struct PlistWriteService {
     /// user-writable temp file another process could swap while the password
     /// prompt is open. The old file is backed up and the new one is staged in
     /// the root-owned target directory, then moved into place.
-    private static func writeWithAdmin(data: Data, to path: String) throws {
+    private static func writeWithAdmin(data: Data, to path: String) async throws {
         let target = shellQuoted(path)
         let staging = shellQuoted(path + ".ignition-tmp")
         let command = [
@@ -71,18 +86,34 @@ struct PlistWriteService {
             "/bin/mv -f \(staging) \(target)",
         ].joined(separator: " && ")
 
-        let script = "do shell script \(appleScriptQuoted(command)) with administrator privileges"
-
-        guard let appleScript = NSAppleScript(source: script) else {
-            throw PlistWriteError(message: "Failed to create admin prompt.")
+        do {
+            _ = try await runAsRoot(command)
+        } catch is CancellationError {
+            throw PlistWriteError(message: "Save cancelled.")
         }
+    }
 
-        var errorInfo: NSDictionary?
-        appleScript.executeAndReturnError(&errorInfo)
-
-        if let error = errorInfo {
-            let msg = error[NSAppleScript.errorMessage] as? String ?? "Admin write failed"
-            throw PlistWriteError(message: msg)
+    /// Run a shell command as root through the macOS admin prompt. Runs off the
+    /// main thread so the UI keeps drawing while the prompt is open.
+    /// Throws CancellationError if the user cancels the prompt.
+    static func runAsRoot(_ command: String) async throws -> String {
+        let script = "do shell script \(appleScriptQuoted(command)) with administrator privileges"
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var errorInfo: NSDictionary?
+                let output = NSAppleScript(source: script)?.executeAndReturnError(&errorInfo)
+                if let errorInfo {
+                    // -128: the user cancelled the password prompt.
+                    if errorInfo[NSAppleScript.errorNumber] as? Int == -128 {
+                        continuation.resume(throwing: CancellationError())
+                    } else {
+                        let message = errorInfo[NSAppleScript.errorMessage] as? String ?? "Admin command failed"
+                        continuation.resume(throwing: PlistWriteError(message: message))
+                    }
+                } else {
+                    continuation.resume(returning: output?.stringValue ?? "")
+                }
+            }
         }
     }
 
@@ -92,7 +123,7 @@ struct PlistWriteService {
     }
 
     /// Create a new plist in ~/Library/LaunchAgents, named after its Label.
-    static func create(_ dict: [String: Any]) throws {
+    static func create(_ dict: [String: Any]) async throws {
         let label = dict["Label"] as? String ?? ""
         guard isSafeLabel(label) else {
             throw PlistWriteError(message: "Label '\(label)' can't be used as a file name. It must not contain '/' or start with '.'.")
@@ -110,7 +141,7 @@ struct PlistWriteService {
             throw PlistWriteError(message: "File already exists at \(path)")
         }
 
-        try write(dict, to: path, requiresAdmin: false)
+        try await write(dict, to: path, requiresAdmin: false)
     }
 
     /// Single-quote a string for /bin/sh, so quotes or `$(...)` in a path stay literal.

@@ -76,8 +76,6 @@ struct AgentFormData {
     var calendarMinute: Int? = nil
     var standardOutPath: String? = nil
     var standardErrorPath: String? = nil
-    var environmentVariables: [(key: String, value: String)] = []
-    var workingDirectory: String? = nil
 
     func validate() -> [String] {
         var errors: [String] = []
@@ -126,18 +124,6 @@ struct AgentFormData {
         }
         if let path = standardErrorPath, !path.isEmpty {
             dict["StandardErrorPath"] = path
-        }
-
-        if !environmentVariables.isEmpty {
-            var env: [String: String] = [:]
-            for pair in environmentVariables where !pair.key.isEmpty {
-                env[pair.key] = pair.value
-            }
-            if !env.isEmpty { dict["EnvironmentVariables"] = env }
-        }
-
-        if let dir = workingDirectory, !dir.isEmpty {
-            dict["WorkingDirectory"] = dir
         }
 
         return dict
